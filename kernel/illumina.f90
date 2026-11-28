@@ -956,9 +956,9 @@ program illumina ! Beginning
                                     call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_2,zondi2,ndiff2,siz2, &
                                        siz2_0)
                                     volu2=siz2*siz2*siz2
-                                    call secondscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs, &
+                                    call secondscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
                                        lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
-                                       iz,zondi2,siz2,volu2,ndiff2,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
+                                       zondi2,siz2,volu2,ndiff2,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
                                        fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,omefov,scal,portio,idif2, &
                                        icloud)
                                     itoclou=itoclou+icloud
