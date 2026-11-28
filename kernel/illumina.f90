@@ -815,6 +815,9 @@ program illumina ! Beginning
 !         enddo ! end of the loop over the source in x
 !      endif ! check if there are any flux in that source type otherwise skip this zone
 !   enddo ! end of the loop over the source types.
+
+
+
    ! end of direct calculations
    radius_2=7000.D0
    radius_3=7000.D0
@@ -902,7 +905,7 @@ program illumina ! Beginning
                      else
                         portio=(omefov/omega)
                      endif
-                     dis_obs=dsqrt((z_c-z_obs)*(z_c-z_obs)+(ry_c-ry_obs)*(ry_c-ry_obs)+(rx_c-rx_obs)*(rx_c-rx_obs))
+                     dis_obs=distd
                      if (dis_obs.eq.0.D0) then
                         print*,'ERROR problem with dis_obs',dis_obs
                         stop
@@ -929,16 +932,28 @@ program illumina ! Beginning
                            write(2,*) ' Horizontal dist. line of sight =',idnint(dsqrt((rx_c-rx_obs)**2.+(ry_c-ry_obs)**2.)),' m'
                            write(2,*) ' Vertical dist. line of sight =',idnint(dabs(z_c-z_obs)),' m'
                         endif
-                        do stype=1,ntype ! beginning of the loop over the source types.
-                           if (totlu(stype).ne.0.D0) then ! check if there are any flux in that source type otherwise skip this lamp
-                              if (verbose.ge.1) print*,' Turning on zone',stype,'@ resolution',nres,"(",idnint(siz2_0), &
-                                 idnint(siz3_0),")"
-                              if (verbose.ge.1) write(2,*) ' Turning on zone',stype,'@ resolution',nres,"(",idnint(siz2_0), &
-                                 idnint(siz3_0),")"
-                              do y_s=1,nby
-                                 ry_s=dble(y_s)*dy                             
-                                 do x_s=1,nbx ! beginning of the loop over the column (longitude the) of the domain.
-                                    rx_s=dble(x_s)*dx
+                        
+                        
+                        do isrc=1,nsrc_act
+                           x_s=src_x(isrc)
+                           y_s=src_y(isrc)
+                           stype=src_stype(isrc)
+                           rx_s=src_rx(isrc)
+                           ry_s=src_ry(isrc)
+                           z_s=src_z(isrc)                        
+                        
+                        
+                        
+!                        do stype=1,ntype ! beginning of the loop over the source types.
+!                          if (totlu(stype).ne.0.D0) then ! check if there are any flux in that source type otherwise skip this lamp
+!                              if (verbose.ge.1) print*,' Turning on zone',stype,'@ resolution',nres,"(",idnint(siz2_0), &
+!                                 idnint(siz3_0),")"
+!                              if (verbose.ge.1) write(2,*) ' Turning on zone',stype,'@ resolution',nres,"(",idnint(siz2_0), &
+!                                 idnint(siz3_0),")"
+!                              do y_s=1,nby
+!                                 ry_s=dble(y_s)*dy                             
+!                                 do x_s=1,nbx ! beginning of the loop over the column (longitude the) of the domain.
+!                                    rx_s=dble(x_s)*dx
                                  
                                  !!! IN THE OLD CODE INTDIR, ITOTIND, ITODIF, ITOTRD AND ISOURCE WERE INITIALIZED HERE
                                  !itodif1=0.D0
@@ -950,199 +965,203 @@ program illumina ! Beginning
 
 
 ! 1st scattering from source and ground
-                                    rho=0 ! from source
-                                    icloud=0.D0
-                                    z_s=(altsol(x_s,y_s)+lampal(x_s,y_s)) ! Definition of the vertical position of the source (meter)
-                                    if (cloudbase.gt.z_s) then  ! Source not in cloud
-                                       if (lamplu(x_s,y_s,stype).gt.0.D0) then ! if the luminosity is null, ignore this case.
+                           rho=0 ! from source
+                           icloud=0.D0
+!                                    z_s=(altsol(x_s,y_s)+lampal(x_s,y_s)) ! Definition of the vertical position of the source (meter)
+!                                    if (cloudbase.gt.z_s) then  ! Source not in cloud
+!                                       if (lamplu(x_s,y_s,stype).gt.0.D0) then ! if the luminosity is null, ignore this case.
 
-                                          dirck=0
-                                          if ((x_s.eq.x_c).and.(y_s.eq.y_c).and.(z_s.eq.z_c)) then ! if the source is not at the line of sight voxel
-                                             dirck=1
-                                             if (verbose.ge.1) then
-                                                print*,'Source = line of sight'
-                                             endif
-                                          endif
-                                          idif1=0.D0
-                                          idif2=0.D0
-                                          idif3=0.D0
-                                          if (dirck.ne.1) then ! the source is not at the line of sight voxel position
-                                             if (nres.eq.1) then ! calculate single scat only once, do not depend on the resolution
-                                                call firstscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
-                                                   lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
-                                                   tranam,tabs,tranaa,tranal,secdif,secdil,fdifan,fdifl,haer,hlay,dx,dy,nbx,nby, &
-                                                   cloudt,cloudbase,omefov,scal,portio,idif1,icloud)
-                                                itoclou=itoclou+icloud
-                                                itodif1=itodif1+idif1
+                           dirck=0
+                           if ((x_s.eq.x_c).and.(y_s.eq.y_c).and.(z_s.eq.z_c)) then ! if the source is not at the line of sight voxel
+                              dirck=1
+                              if (verbose.ge.1) then
+                                 print*,'Source = line of sight'
+                              endif
+                           endif
+                           idif1=0.D0
+                           idif2=0.D0
+                           idif3=0.D0
+                           if (dirck.ne.1) then ! the source is not at the line of sight voxel position
+                              if (nres.eq.1) then ! calculate single scat only once, do not depend on the resolution
+                                 call firstscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
+                                 lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
+                                 tranam,tabs,tranaa,tranal,secdif,secdil,fdifan,fdifl,haer,hlay,dx,dy,nbx,nby, &
+                                 cloudt,cloudbase,omefov,scal,portio,idif1,icloud)
+                                 itoclou=itoclou+icloud
+                                 itodif1=itodif1+idif1
 !                                                if (nres.eq.1) contrib1(x_s,y_s)=contrib1(x_s,y_s)+idif1
                                                 
                                              
-                                                ! outputs are idif1 and icloud
-                                                rho=1 ! from ground
-                                                idif1=0.D0
-                                                xsrmi=x_s-boxx
-                                                if (xsrmi.lt.1) xsrmi=1
-                                                xsrma=x_s+boxx
-                                                if (xsrma.gt.nbx) xsrma=nbx
-                                                ysrmi=y_s-boxy
-                                                if (ysrmi.lt.1) ysrmi=1
-                                                ysrma=y_s+boxy
-                                                if (ysrma.gt.nby) ysrma=nby
-                                                do y_sr=ysrmi,ysrma ! beginning of the loop over the rows (latitu) reflecting.
-                                                   ry_sr=dble(y_sr)*dy
-                                                   do x_sr=xsrmi,xsrma ! beginning of the loop over the column (longitude) reflecting.
-                                                      rx_sr=dble(x_sr)*dx
+                                 ! outputs are idif1 and icloud
+                                 rho=1 ! from ground
+                                 idif1=0.D0
+                                 xsrmi=x_s-boxx
+                                 if (xsrmi.lt.1) xsrmi=1
+                                 xsrma=x_s+boxx
+                                 if (xsrma.gt.nbx) xsrma=nbx
+                                 ysrmi=y_s-boxy
+                                 if (ysrmi.lt.1) ysrmi=1
+                                 ysrma=y_s+boxy
+                                 if (ysrma.gt.nby) ysrma=nby
+                                 do y_sr=ysrmi,ysrma ! beginning of the loop over the rows (latitu) reflecting.
+                                    ry_sr=dble(y_sr)*dy
+                                    do x_sr=xsrmi,xsrma ! beginning of the loop over the column (longitude) reflecting.
+                                       rx_sr=dble(x_sr)*dx
 
-                                                      icloud=0.D0
-                                                      z_sr=altsol(x_sr,y_sr)
-                                                      if ((x_sr.eq.x_s).and.(y_sr.eq.y_s).and.(z_sr.eq.z_s)) then
-                                                      else
-                                                         haut=-(rx_s-rx_sr)*tan_inclix(x_sr,y_sr)-(ry_s-ry_sr)* & ! if haut < 0, ground cell is lighted from below
-                                                         tan_incliy(x_sr,y_sr)+z_s-z_sr
-                                                         if (haut.gt.0.D0) then ! Condition: the ground cell is lighted from above
-                                                            if((x_c.ne.x_sr).and.(y_c.ne.y_sr).and.(z_c.ne.z_sr)) then       ! if the ground is not at the line of sight voxel
-                                                               idif1=0.D0
-                                                               call firstscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs, &
-                                                                  y_obs,z_obs,iz,lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol, &
-                                                                  inclix,incliy,pvalno,stype,tranam,tabs,tranaa,tranal,secdif, &
-                                                                  secdil,fdifan,fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase, &
-                                                                  omefov,scal,portio,idif1,icloud)
-                                                               itoclou=itoclou+icloud
-                                                               itodif1=itodif1+idif1
-!                                                               if (nres.eq.1) contrib1(x_s,y_s)=contrib1(x_s,y_s)+idif1
+                                       icloud=0.D0
+                                       z_sr=altsol(x_sr,y_sr)
+                                       if ((x_sr.eq.x_s).and.(y_sr.eq.y_s).and.(z_sr.eq.z_s)) then
+                                       else
+                                          haut=-(rx_s-rx_sr)*tan_inclix(x_sr,y_sr)-(ry_s-ry_sr)* & ! if haut < 0, ground cell is lighted from below
+                                          tan_incliy(x_sr,y_sr)+z_s-z_sr
+                                          if (haut.gt.0.D0) then ! Condition: the ground cell is lighted from above
+                                             if((x_c.ne.x_sr).and.(y_c.ne.y_sr).and.(z_c.ne.z_sr)) then       ! if the ground is not at the line of sight voxel
+                                                idif1=0.D0
+                                                call firstscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs, &
+                                                   y_obs,z_obs,iz,lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol, &
+                                                   inclix,incliy,pvalno,stype,tranam,tabs,tranaa,tranal,secdif, &
+                                                   secdil,fdifan,fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase, &
+                                                   omefov,scal,portio,idif1,icloud)
+                                                itoclou=itoclou+icloud
+                                                itodif1=itodif1+idif1
+!                                               if (nres.eq.1) contrib1(x_s,y_s)=contrib1(x_s,y_s)+idif1
                                              
                                              
-                                                            endif
-                                                         endif
-                                                      endif
-                                                   enddo
-                                                enddo
-                                             endif ! end if nres = 1
+                                             endif
+                                          endif
+                                       endif
+                                    enddo
+                                 enddo
+                              endif ! end if nres = 1
 ! 2nd scattering from source and ground
-                                             if (scat_level.gt.1) then ! 2nd scatterint
-                                                if ((flux_2.gt.flux_total/(25.D0*stoplim)).or.(flux_total_2.eq.0.D0)) then
-                                                   rho=0 ! from source
-                                                   icloud=0.D0
+                              if (scat_level.gt.1) then ! 2nd scatterint
+                                 if ((flux_2.gt.flux_total/(25.D0*stoplim)).or.(flux_total_2.eq.0.D0)) then
+                                    rho=0 ! from source
+                                    icloud=0.D0
+                                    idif2=0.D0
+                                    call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_2,zondi2,ndiff2,siz2, &
+                                       siz2_0)
+                                    volu2=siz2*siz2*siz2
+                                    call secondscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs, &
+                                       lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
+                                       iz,zondi2,siz2,volu2,ndiff2,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
+                                       fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,omefov,scal,portio,idif2, &
+                                       icloud)
+                                    itoclou=itoclou+icloud
+                                    itodif2(nres)=itodif2(nres)+idif2 ! Correct the result for the skipping of scattering voxels to accelerate the calculation
+!                                    contrib2(x_s,y_s,nres)=contrib2(x_s,y_s,nres)+idif2
+                                    ! outputs are idif2 and icloud
+                                    rho=1 ! from ground
+                                    do y_sr=ysrmi,ysrma ! beginning of the loop over the rows (latitu) reflecting.
+                                       ry_sr=dble(y_sr)*dy
+                                       do x_sr=xsrmi,xsrma ! beginning of the loop over the column (longitude) reflecting.
+                                          rx_sr=dble(x_sr)*dx
+                                          icloud=0.D0
+                                          z_sr=altsol(x_sr,y_sr)
+                                          if ((x_sr.eq.x_s).and.(y_sr.eq.y_s).and.(z_sr.eq.z_s)) then ! if the ground is not at the line of sight voxel
+                                          else
+                                             haut=-(rx_s-rx_sr)*tan_inclix(x_sr,y_sr)-(ry_s-ry_sr)* & ! if haut < 0, ground cell is lighted from below
+                                             tan_incliy(x_sr,y_sr)+z_s-z_sr
+                                             if (haut.gt.0.D0) then ! Condition: the ground cell is lighted from above
+                                                if((x_c.ne.x_sr).and.(y_c.ne.y_sr).and.(z_c.ne.z_sr)) then
                                                    idif2=0.D0
-                                                   call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_2,zondi2,ndiff2,siz2, &
-                                                   siz2_0)
+                                                   call zone_scat(rx_sr,ry_sr,z_sr,rx_c,ry_c,z_c,radius_2, &
+                                                      zondi2,ndiff2,siz2,siz2_0)
                                                    volu2=siz2*siz2*siz2
-                                                   call secondscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs, &
-                                                      lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
-                                                      iz,zondi2,siz2,volu2,ndiff2,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
-                                                      fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,omefov,scal,portio,idif2, &
-                                                      icloud)
+                                                   call secondscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr, &
+                                                      x_obs,y_obs,z_obs,iz,lamplu,ofill,srefl,drefle,reflsiz, &
+                                                      obsH,altsol,inclix,incliy,pvalno,stype,zondi2,siz2,volu2, &
+                                                      ndiff2,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
+                                                      fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,omefov, &
+                                                      scal,portio,idif2,icloud)
                                                    itoclou=itoclou+icloud
-                                                   itodif2(nres)=itodif2(nres)+idif2 ! Correct the result for the skipping of scattering voxels to accelerate the calculation
+                                                   itodif2(nres)=itodif2(nres)+idif2
 !                                                   contrib2(x_s,y_s,nres)=contrib2(x_s,y_s,nres)+idif2
-                                                   ! outputs are idif2 and icloud
-                                                   rho=1 ! from ground
-                                                   do y_sr=ysrmi,ysrma ! beginning of the loop over the rows (latitu) reflecting.
-                                                      ry_sr=dble(y_sr)*dy
-                                                      do x_sr=xsrmi,xsrma ! beginning of the loop over the column (longitude) reflecting.
-                                                         rx_sr=dble(x_sr)*dx
-                                                         icloud=0.D0
-                                                         z_sr=altsol(x_sr,y_sr)
-                                                         if ((x_sr.eq.x_s).and.(y_sr.eq.y_s).and.(z_sr.eq.z_s)) then ! if the ground is not at the line of sight voxel
-                                                         else
-                                                            haut=-(rx_s-rx_sr)*tan_inclix(x_sr,y_sr)-(ry_s-ry_sr)* & ! if haut < 0, ground cell is lighted from below
-                                                            tan_incliy(x_sr,y_sr)+z_s-z_sr
-                                                            if (haut.gt.0.D0) then ! Condition: the ground cell is lighted from above
-                                                               if((x_c.ne.x_sr).and.(y_c.ne.y_sr).and.(z_c.ne.z_sr)) then
-                                                                  idif2=0.D0
-                                                                  call zone_scat(rx_sr,ry_sr,z_sr,rx_c,ry_c,z_c,radius_2, &
-                                                                     zondi2,ndiff2,siz2,siz2_0)
-                                                                  volu2=siz2*siz2*siz2
-                                                                  call secondscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr, &
-                                                                     x_obs,y_obs,z_obs,iz,lamplu,ofill,srefl,drefle,reflsiz, &
-                                                                     obsH,altsol,inclix,incliy,pvalno,stype,zondi2,siz2,volu2, &
-                                                                     ndiff2,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
-                                                                     fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,omefov, &
-                                                                     scal,portio,idif2,icloud)
-                                                                  itoclou=itoclou+icloud
-                                                                  itodif2(nres)=itodif2(nres)+idif2
-!                                                                  contrib2(x_s,y_s,nres)=contrib2(x_s,y_s,nres)+idif2
-                                                               endif
-                                                            endif
-                                                         endif
-                                                      enddo
-                                                   enddo
-                                                endif ! stoplim for the 2nd scat
-                                             endif ! end 2nd scat
+                                                endif
+                                             endif
+                                          endif
+                                       enddo
+                                    enddo
+                                 endif ! stoplim for the 2nd scat
+                              endif ! end 2nd scat
 ! 3rd scattering from source and ground
-                                             if (scat_level.gt.2) then ! 3rd scattering
-                                                if ((flux_3.gt.flux_total/(50.D0*stoplim)).or.(flux_total_3.eq.0.D0)) then
-                                                   rho=0 ! from source
-                                                   icloud=0.D0
-                                                   call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_3,zondi3,ndiff3,siz3 &
-                                                   ,siz3_0)
+                              if (scat_level.gt.2) then ! 3rd scattering
+                                 if ((flux_3.gt.flux_total/(50.D0*stoplim)).or.(flux_total_3.eq.0.D0)) then
+                                    rho=0 ! from source
+                                    icloud=0.D0
+                                    call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_3,zondi3,ndiff3,siz3 &
+                                       ,siz3_0)
+                                    volu3=siz3*siz3*siz3
+                                    call thirdscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
+                                       lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
+                                       zondi3,siz3,volu3,ndiff3,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
+                                       fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,omefov,scal,portio,idif3,icloud)
+                                    itodif3(nres)=itodif3(nres)+idif3
+!                                    contrib3(x_s,y_s,nres)=contrib3(x_s,y_s,nres)+idif3
+                                    itoclou=itoclou+icloud
+                                    ! outputs are idif3 and icloud
+                                    rho=1 ! from ground
+                                    do y_sr=ysrmi,ysrma ! beginning of the loop over the rows (latitu) reflecting.
+                                       ry_sr=dble(y_sr)*dy
+                                       do x_sr=xsrmi,xsrma ! beginning of the loop over the column (longitude) reflecting.
+                                          rx_sr=dble(x_sr)*dx
+                                          icloud=0.D0
+                                          z_sr=altsol(x_sr,y_sr)
+                                          if ((x_sr.eq.x_s).and.(y_sr.eq.y_s).and.(z_sr.eq.z_s)) then
+                                          else
+                                             haut=-(rx_s-rx_sr)*tan_inclix(x_sr,y_sr)-(ry_s-ry_sr)* & ! if haut < 0, ground cell is lighted from below
+                                             tan_incliy(x_sr,y_sr)+z_s-z_sr
+                                             if (haut.gt.0.D0) then ! Condition: the ground cell is lighted from above
+                                                if((x_c.ne.x_sr).and.(y_c.ne.y_sr).and.(z_c.ne.z_sr)) then    ! if the ground is not at the line of sight voxel
+                                                   call zone_scat(rx_sr,ry_sr,z_sr,rx_c,ry_c,z_c,radius_3, &
+                                                      zondi3,ndiff3,siz3,siz3_0)
                                                    volu3=siz3*siz3*siz3
-                                                   call thirdscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
-                                                   lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
-                                                   zondi3,siz3,volu3,ndiff3,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
-                                                   fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,omefov,scal,portio,idif3,icloud)
+                                                   call thirdscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr, &
+                                                      x_obs,y_obs,z_obs,iz,lamplu,ofill,srefl,drefle,reflsiz, &
+                                                      obsH,altsol,inclix,incliy,pvalno,stype,zondi3,siz3,volu3, &
+                                                      ndiff3,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
+                                                      fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,omefov, &
+                                                      scal,portio,idif3,icloud)
                                                    itodif3(nres)=itodif3(nres)+idif3
 !                                                   contrib3(x_s,y_s,nres)=contrib3(x_s,y_s,nres)+idif3
                                                    itoclou=itoclou+icloud
-                                                   ! outputs are idif3 and icloud
-                                                   rho=1 ! from ground
-                                                   do y_sr=ysrmi,ysrma ! beginning of the loop over the rows (latitu) reflecting.
-                                                      ry_sr=dble(y_sr)*dy
-                                                      do x_sr=xsrmi,xsrma ! beginning of the loop over the column (longitude) reflecting.
-                                                         rx_sr=dble(x_sr)*dx
-                                                         icloud=0.D0
-                                                         z_sr=altsol(x_sr,y_sr)
-                                                         if ((x_sr.eq.x_s).and.(y_sr.eq.y_s).and.(z_sr.eq.z_s)) then
-                                                         else
-                                                            haut=-(rx_s-rx_sr)*tan_inclix(x_sr,y_sr)-(ry_s-ry_sr)* & ! if haut < 0, ground cell is lighted from below
-                                                            tan_incliy(x_sr,y_sr)+z_s-z_sr
-                                                            if (haut.gt.0.D0) then ! Condition: the ground cell is lighted from above
-                                                               if((x_sr.le.nbx).and.(x_sr.ge.1).and.(y_sr.le.nby).and. &
-                                                               (y_sr.ge.1)) then
-                                                                  if((x_c.ne.x_sr).and.(y_c.ne.y_sr).and.(z_c.ne.z_sr)) then    ! if the ground is not at the line of sight voxel
-                                                                     call zone_scat(rx_sr,ry_sr,z_sr,rx_c,ry_c,z_c,radius_3, &
-                                                                     zondi3,ndiff3,siz3,siz3_0)
-                                                                     volu3=siz3*siz3*siz3
-                                                                     call thirdscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr, &
-                                                                     x_obs,y_obs,z_obs,iz,lamplu,ofill,srefl,drefle,reflsiz, &
-                                                                     obsH,altsol,inclix,incliy,pvalno,stype,zondi3,siz3,volu3, &
-                                                                     ndiff3,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
-                                                                     fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,omefov, &
-                                                                     scal,portio,idif3,icloud)
-                                                                     itodif3(nres)=itodif3(nres)+idif3
-!                                                                     contrib3(x_s,y_s,nres)=contrib3(x_s,y_s,nres)+idif3
-                                                                     itoclou=itoclou+icloud
-                                                                  endif
-                                                               endif
-                                                            endif
-                                                         endif
-                                                      enddo
-                                                   enddo
-                                                endif ! stoplim for 3rd scat
-                                             endif ! end 3rd scat
-                                             ! computation of the total light coming from a source
-                                             ! In the order 1st scat; 2nd scat; 3rd scat
-                                          else ! condition dirc source is not at the line of sight voxel position
-                                             itodif1=0.D0
-                                             itodif2(nres)=0.D0
-                                             itodif3(nres)=0.D0
-                                          endif ! end the source is not at the line of sight voxel position
-                                          if (verbose.eq.2) then
-                                             print*,' Total intensity per component for type ',ntype,':'
-                                             print*,' First scattering=',itodif1
-                                             print*,' Second scattering=',itodif2(nres)
-                                             print*,' Third scattering=',itodif3(nres)
-                                             if ((itodif1.lt.0.D0).or.(itodif2(nres).lt.0.D0).or.(itodif3(nres).lt.0.D0)) then
-                                                print*,'PROBLEM! Negative intensity.'
-                                                stop
+                                                endif
                                              endif
                                           endif
-                                       endif ! lamplu greater than zero
-                                    endif ! source not in cloud
-                                 enddo ! end the loop over the lines (latitude) of the domain (y_s).
-                              enddo ! end the loop over the column (longitude) of the domain (x_s).
-                           endif ! totlu not equal to zero
-                        enddo ! end of the loop over the types of sources (stype).
+                                       enddo
+                                    enddo
+                                 endif ! stoplim for 3rd scat
+                              endif ! end 3rd scat
+                              ! computation of the total light coming from a source
+                              ! In the order 1st scat; 2nd scat; 3rd scat
+!                           else ! condition dirc source is not at the line of sight voxel position
+!                              itodif1=0.D0
+!                              itodif2(nres)=0.D0
+!                              itodif3(nres)=0.D0
+                           endif ! end the source is not at the line of sight voxel position
+                           if (verbose.eq.2) then
+                              print*,' Total intensity per component for type ',ntype,':'
+                              print*,' First scattering=',itodif1
+                              print*,' Second scattering=',itodif2(nres)
+                              print*,' Third scattering=',itodif3(nres)
+                              if ((itodif1.lt.0.D0).or.(itodif2(nres).lt.0.D0).or.(itodif3(nres).lt.0.D0)) then
+                                 print*,'PROBLEM! Negative intensity.'
+                                 stop
+                              endif
+                           endif
+                                          
+                                          
+!                        endif ! lamplu greater than zero
+!                     endif ! source not in cloud
+!                  enddo ! end the loop over the lines (latitude) of the domain (y_s).
+!               enddo ! end the loop over the column (longitude) of the domain (x_s).
+!            endif ! totlu not equal to zero
+!         enddo ! end of the loop over the types of sources (stype).
+
+
+                        enddo ! end of loop over non-null sources and sources below clouds
+
+
                         ! computation of the luminous flux reaching the observer
                         ! computation of the zenithal angle between the observer and the line of sight voxel
                         call anglezenithal(rx_c,ry_c,z_c,rx_obs,ry_obs,z_obs,angzen) ! computation of the zenithal angle between the line of sight voxel and the observer.
