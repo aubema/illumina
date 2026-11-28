@@ -227,6 +227,7 @@ program illumina ! Beginning
    real*8, allocatable :: src_c1(:), src_c2(:,:), src_c3(:,:)
    real*8 c2_extrap, c3_extrap
    real*8 f2_tmp(7), f3p_tmp(7), att_obs
+   real*8 sumcontri
    
    verbose=1 ! Very little printout=0, Many printout = 1, even more=2
    diamobj=1.D0 ! A dummy value for the diameter of the objective of the instrument used by the observer.
