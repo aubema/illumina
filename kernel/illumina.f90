@@ -1055,7 +1055,16 @@ program illumina ! Beginning
                                  stop
                               endif
                            endif
+                           
+                           
+                           
+                           
                         enddo ! end of loop over non-null sources and sources below clouds
+                        
+                        
+                        
+                        
+                        
                         ! computation of the luminous flux reaching the observer
                         ! computation of the zenithal angle between the observer and the line of sight voxel
                         call anglezenithal(rx_c,ry_c,z_c,rx_obs,ry_obs,z_obs,angzen) ! computation of the zenithal angle between the line of sight voxel and the observer.
