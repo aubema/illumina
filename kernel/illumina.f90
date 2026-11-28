@@ -150,9 +150,6 @@ program illumina ! Beginning
    ! a light ray cannot propagate because it is blocked by a sub-grid obstable
    real*8 ofill(width,width) ! fill factor giving the probability to hit an obstacle when pointing in its direction real 0-1
    integer naz,na
-   real*8 contrib1(width,width),contrib2(width,width,7),contrib3(width,width,7),contrib3p(width,width,7) ! contribution maps
-   real*8 contribution_1(width,width),contribution_2(width,width),contribution_3(width,width)
-   real*8 contrimap1(width,width),contrimap2(width,width),contrimap3(width,width)
    character*3 lampno ! lamp number string
    integer cloudt ! cloud type 0=clear, 1=Thin Cirrus/Cirrostratus, 2=Thick Cirrus/Cirrostratus, 3=Altostratus/Altocumulus,
    ! 4=Stratocumulus/stratus, 5=Cumulus/Cumulonimbus
@@ -226,7 +223,10 @@ program illumina ! Beginning
    integer nsrc_act, isrc
    integer, allocatable :: src_x(:), src_y(:), src_stype(:)
    real*8, allocatable :: src_rx(:), src_ry(:), src_z(:), src_lu(:)
-   
+   real*8 contrimap_tot(width, width)
+   real*8, allocatable :: src_c1(:), src_c2(:,:), src_c3(:,:)
+   real*8 c2_extrap, c3_extrap
+   real*8 f2_tmp(7), f3p_tmp(7), att_obs
    
    verbose=1 ! Very little printout=0, Many printout = 1, even more=2
    diamobj=1.D0 ! A dummy value for the diameter of the objective of the instrument used by the observer.
@@ -363,18 +363,6 @@ program illumina ! Beginning
          tan_incliy(i,j)=0.D0
          flcld(i,j)=0.D0
          lampal(i,j)=0.D0
-         contrimap1(i,j)=0.D0
-         contrimap2(i,j)=0.D0
-         contrimap3(i,j)=0.D0
-!         contrib1(i,j)=0.D0
-!         contribution_1(i,j)=0.D0
-!         contribution_2(i,j)=0.D0
-!         contribution_3(i,j)=0.D0
-!         do k=1,7
-!            contrib2(i,j,k)=0.D0
-!            contrib3(i,j,k)=0.D0
-!            contrib3p(i,j,k)=0.D0
-!         enddo
          do k=1,nzon
             lamplu(i,j,k)=0.D0
          enddo
@@ -582,6 +570,11 @@ program illumina ! Beginning
    allocate(src_ry(max(1, nsrc_act)))
    allocate(src_z(max(1, nsrc_act)))
    allocate(src_lu(max(1, nsrc_act)))
+   contrimap_tot = 0.D0
+   allocate(src_c1(max(1, nsrc_act)))
+   allocate(src_c2(max(1, nsrc_act), 7))
+   allocate(src_c3(max(1, nsrc_act), 7))
+
    ! fill up the tables
    isrc = 0
    do stype = 1, ntype
@@ -809,6 +802,11 @@ program illumina ! Beginning
       do icible=1,ncible ! beginning of the loop over the line of sight voxels
          icloud=0.D0
          itodif1=0.D0
+         src_c1 = 0.D0
+         src_c2 = 0.D0
+         src_c3 = 0.D0
+
+         
          do nres=1,nresmax
             itodif2(nres)=0.D0
             itodif3(nres)=0.D0
@@ -909,7 +907,8 @@ program illumina ! Beginning
                                  tranam,tabs,tranaa,tranal,secdif,secdil,fdifan,fdifl,haer,hlay,dx,dy,nbx,nby, &
                                  cloudt,cloudbase,omefov,scal,portio,idif1,icloud)
                                  itoclou=itoclou+icloud
-                                 itodif1=itodif1+idif1     
+                                 itodif1=itodif1+idif1
+                                 src_c1(isrc) = src_c1(isrc) + idif1
                                  ! outputs are idif1 and icloud
                                  rho=1 ! from ground
                                  idif1=0.D0
@@ -941,6 +940,7 @@ program illumina ! Beginning
                                                    omefov,scal,portio,idif1,icloud)
                                                 itoclou=itoclou+icloud
                                                 itodif1=itodif1+idif1
+                                                src_c1(isrc) = src_c1(isrc) + idif1
                                              endif
                                           endif
                                        endif
@@ -963,6 +963,7 @@ program illumina ! Beginning
                                        icloud)
                                     itoclou=itoclou+icloud
                                     itodif2(nres)=itodif2(nres)+idif2 ! Correct the result for the skipping of scattering voxels to accelerate the calculation
+                                    src_c2(isrc, nres) = src_c2(isrc, nres) + idif2
                                     ! outputs are idif2 and icloud
                                     rho=1 ! from ground
                                     do y_sr=ysrmi,ysrma ! beginning of the loop over the rows (latitu) reflecting.
@@ -989,6 +990,7 @@ program illumina ! Beginning
                                                       scal,portio,idif2,icloud)
                                                    itoclou=itoclou+icloud
                                                    itodif2(nres)=itodif2(nres)+idif2
+                                                   src_c2(isrc, nres) = src_c2(isrc, nres) + idif2
                                                 endif
                                              endif
                                           endif
@@ -1009,6 +1011,7 @@ program illumina ! Beginning
                                        zondi3,siz3,volu3,ndiff3,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
                                        fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,omefov,scal,portio,idif3,icloud)
                                     itodif3(nres)=itodif3(nres)+idif3
+                                    src_c3(isrc, nres) = src_c3(isrc, nres) + idif3
                                     itoclou=itoclou+icloud
                                     ! outputs are idif3 and icloud
                                     rho=1 ! from ground
@@ -1034,6 +1037,7 @@ program illumina ! Beginning
                                                       fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,omefov, &
                                                       scal,portio,idif3,icloud)
                                                    itodif3(nres)=itodif3(nres)+idif3
+                                                   src_c3(isrc, nres) = src_c3(isrc, nres) + idif3
                                                    itoclou=itoclou+icloud
                                                 endif
                                              endif
@@ -1179,6 +1183,106 @@ program illumina ! Beginning
                      flux_total_2=flux_total_2+flux_2
                      flux_total_3=flux_total_3+flux_3
                      flux_total=flux_total+flux_all
+                     
+
+   att_obs = ometif * transa * transm * transl
+
+   do isrc = 1, nsrc_act
+      x_s = src_x(isrc)
+      y_s = src_y(isrc)
+
+      ! 1. Contribution 1ère diffusion
+      contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + src_c1(isrc) * att_obs
+
+      ! 2. Contribution 2ème diffusion avec filtrage 1.5 * sigma
+      if (scat_level .gt. 1) then
+         nfit = 0
+         moy = 0.D0
+         quad = 0.D0
+         nmoy = 0
+         do nres = 1, nresmax
+            f2_tmp(nres) = src_c2(isrc, nres) * att_obs
+            if (f2_tmp(nres) .ne. 0.D0) then
+               moy = moy + f2_tmp(nres)
+               nmoy = nmoy + 1
+            endif
+         enddo
+
+         if (nmoy .gt. 1) then
+            moy = moy / dble(nmoy)
+            do nres = 1, nresmax
+               if (f2_tmp(nres) .ne. 0.D0) then
+                  quad = quad + (f2_tmp(nres) - moy)**2
+               endif
+            enddo
+            sigma = dsqrt(quad / dble(nmoy - 1))
+
+            do nres = 1, nresmax
+               if (f2_tmp(nres) .ne. 0.D0) then
+                  if (dabs(f2_tmp(nres) - moy) .le. 1.5D0 * sigma) then
+                     nfit = nfit + 1
+                     fluxfit(nfit) = f2_tmp(nres)
+                     resofit(nfit) = resolut2(nres)
+                  endif
+               endif
+            enddo
+         endif
+
+         if (nfit .ge. 3) then
+            call linearfit(resofit, fluxfit, nfit, acoef, bcoef)
+            c2_extrap = max(bcoef, f2_tmp(1))
+         else
+            c2_extrap = f2_tmp(1)
+         endif
+         contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + c2_extrap
+      endif
+
+      ! 3. Contribution 3ème diffusion avec filtrage 1.5 * sigma (espace racine cubique)
+      if (scat_level .gt. 2) then
+         nfit = 0
+         moy = 0.D0
+         quad = 0.D0
+         nresp = 0
+         do nres = 1, nresmax
+            if (src_c3(isrc, nres) .gt. 0.D0) then
+               nresp = nresp + 1
+               f3p_tmp(nresp) = (src_c3(isrc, nres) * att_obs)**(1.D0 / 3.D0)
+               resolut3p(nresp) = resolut3(nres)
+               moy = moy + f3p_tmp(nresp)
+            endif
+         enddo
+
+         if (nresp .gt. 1) then
+            moy = moy / dble(nresp)
+            do nres = 1, nresp
+               quad = quad + (f3p_tmp(nres) - moy)**2
+            enddo
+            sigma = dsqrt(quad / dble(nresp - 1))
+
+            do nres = 1, nresp
+               if (dabs(f3p_tmp(nres) - moy) .le. 1.5D0 * sigma) then
+                  nfit = nfit + 1
+                  fluxfit(nfit) = f3p_tmp(nres)
+                  resofit(nfit) = resolut3p(nres)
+               endif
+            enddo
+         endif
+
+         if (nfit .ge. 3) then
+            call linearfit(resofit, fluxfit, nfit, acoef, bcoef)
+            c3_extrap = max(bcoef**3, src_c3(isrc, 1) * att_obs)
+         elseif (nresp .ge. 1) then
+            c3_extrap = src_c3(isrc, 1) * att_obs
+         else
+            c3_extrap = 0.D0
+         endif
+         contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + c3_extrap
+      endif
+   enddo
+                     
+                     
+                     
+                     
                      !print*,'Components:',flux_total_1,flux_total_2,flux_total_3,flux_total
                      ! correction for the FOV to the flux reaching the intrument from the cloud voxel
                      if (cloudt.ne.0) then
@@ -1198,28 +1302,18 @@ program illumina ! Beginning
       enddo ! end of the loop over the line of sight voxels.
    endif ! end of scattered light
    fctcld=fctcld*10**(0.4*(100.D0-cloudfrac)*cloudslope) ! correction for the cloud fraction (defined from 0 to 100)
-!   if (verbose.eq.2) then
-!     print*,'Writing contribution arrays'
-!    print*,'Warning Cloud contrib. excluded from that array.'
-!   endif
-!   print*,'Saving contribution maps...'
-!  call twodout(nbx,nby,pclimg1,contrimap1)
-!   call twodout(nbx,nby,pclimg2,contrimap2)
-!   call twodout(nbx,nby,pclimg3,contrimap3)
-!   fl1=0.
-!   fl2=0.
-!   fl3=0.
-   ! integrate radiances from extrapolated contribution maps 
-   ! flt is calculated from the extrapolated contribution maps from single sources while flux_total is calculated  
-   ! from extrapolation of each line of sight for integrated sources.
-!   do x_s=1,nbx
-!      do y_s=1,nby      
-!         fl1=fl1+contrimap1(x_s,y_s)
-!         fl2=fl2+contrimap2(x_s,y_s)
-!         fl3=fl3+contrimap3(x_s,y_s)
-!      enddo
-!   enddo
-!   flt=fl1+fl2+fl3
+   if (verbose.eq.2) then
+      print*,'Writing contribution arrays'
+      print*,'Warning Cloud contrib. excluded from that array.'
+   endif
+   print*,'Saving contribution maps...'
+   ! Optionnel : convert flux to radiance (W/sr/m^2/nm)
+   ! contrimap_tot(1:nbx, 1:nby) = contrimap_tot(1:nbx, 1:nby) / omefov / (pi * (diamobj / 2.D0)**2)
+   pclimg1 = basenm(1:lenbase)//'_contrib_tot.bin'
+   call twodout(nbx, nby, pclimg1, contrimap_tot)
+
+   if (allocated(src_c1)) deallocate(src_c1, src_c2, src_c3)
+
    print*,'flux1',flux_total_1 !,fl1 
    print*,'flux2',flux_total_2 !,fl2
    print*,'flux3',flux_total_3 !,fl3
@@ -1228,6 +1322,8 @@ program illumina ! Beginning
       write(*,2002) flux_total_2/flux_total_1,flux_total_3/flux_total_1
 !      write(*,2002) fl2/fl1,fl3/fl1
    endif
+   sumcontri=sum(contrimap_tot)
+   print*,'Verif contribution map vs integrated flux:',sumcontri,flux_total
    ! End of calculation of the scattered radiances
    if (verbose.ge.1) print*,'====================================================='
    print*,'         Direct irradiance from sources (W/m**2/nm)'
