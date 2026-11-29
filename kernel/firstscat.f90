@@ -30,7 +30,7 @@
       integer width,nzon
       real*8 pi                                                 
       parameter (width=512,nzon=256)
-      parameter (pi=3.141592654)
+      parameter (pi=3.141592653589793D0)
       integer rho,x_s,y_s,x_c,y_c,x_sr,y_sr,stype,anglez,na,naz,cloudt
       integer x_obs,y_obs,nbx,nby
       real*8 z_s,z_c,z_sr,lamplu(width,width,nzon)
@@ -46,8 +46,12 @@
       real*8 omega,omeg2,omemax,hh,ff1,ff2,distd,transm,tabs,transa
       real*8 pdif
       real*8 xc,yc,zc,xn,yn,zn                                            ! Position (meter) of the elements (starting point, final point) for the calculation of the solid angle.
-      real*8 r1x,r1y,r1z,r2x,r2y,r2z,r3x,r3y,r3z,r4x,r4y,r4z              ! Components of the vectors used in the solid angle calculation routine.    
-      un=1.
+      real*8 r1x,r1y,r1z,r2x,r2y,r2z,r3x,r3y,r3z,r4x,r4y,r4z              ! Components of the vectors used in the solid angle calculation routine.
+      real*8 dist_sq,rad2deg,deg2rad
+      un=1.D0
+      idif=0.D0
+      rad2deg=180.D0/pi
+      deg2rad=1.D0/rad2deg
       transm=1.
       icloud=0.D0
       dxp=dx
@@ -59,9 +63,7 @@
       ! light fixture. This number is however somehow subjective and that means
       ! that the value of sky brightness near sources will be affected by this
       ! choice
-      omemax=1./((10.D0)**2.)
-      rx_sr=dble(x_sr)*dx
-      ry_sr=dble(y_sr)*dy
+      omemax=0.01D0
       rx_s=dble(x_s)*dx
       ry_s=dble(y_s)*dy
       rx_c=dble(x_c)*dx
@@ -69,17 +71,19 @@
       rx_obs=dble(x_obs)*dx
       ry_obs=dble(y_obs)*dy 
       if (rho.eq.0) then ! from source
+        dist_sq=(rx_c-rx_s)*(rx_c-rx_s)+(ry_c-ry_s)*(ry_c-ry_s)+(z_c-z_s)*(z_c-z_s)
+        if (dist_sq .lt. 100.D0) return
         call anglezenithal(rx_s,ry_s,z_s,rx_c,ry_c,z_c,zenith)
         call blocking(x_s,y_s,z_s,x_c,y_c,z_c,dx,dy,nbx,nby,altsol,drefle,ofill,obsH,hh,ff1,ff2)
         ! computation of the transmittance between the reflection surface and the 3rd scattering voxel
-        distd=dsqrt((rx_c-rx_s)**2.+(ry_c-ry_s)**2.+(z_c-z_s)**2.)
+        distd=dsqrt(dist_sq)
         call transmitm(zenith,z_s,z_c,distd,transm,tranam,tabs)
         call transmita(zenith,z_s,z_c,distd,haer,transa,tranaa)
         call transmita(zenith,z_s,z_c,distd,hlay,transl,tranal)
         ! computation of the solid angle of the 3rd scattering voxel seen from the reflecting surface
-        omega=1./distd**2.
+        omega=1.D0/dist_sq
         if (omega.gt.omemax) omega=0.D0
-        anglez=idnint(180.D0*zenith/pi)+1
+        anglez=idnint(rad2deg*zenith)+1
         if ((anglez.lt.1).or.(anglez.gt.181).or.(stype.lt.1).or.(stype.gt.nzon)) then
           print*,'pvalno out of bound',anglez
           stop
@@ -103,8 +107,8 @@
           if (cloudbase-z_c.le.1.2*iz*scal) then ! this is the cloud base interface
             call anglezenithal(rx_c,ry_c,z_c,rx_obs,ry_obs,z_obs,azcl1) ! zenith angle from cloud to observer
             call anglezenithal(rx_c,ry_c,z_c,rx_s,ry_s,z_s,azcl2) ! zenith angle from source to cloud
-            doc2=(rx_c-rx_obs)**2.+(ry_c-ry_obs)**2.+(z_c-z_obs)**2.
-            dsc2=(rx_s-rx_c)**2.+(ry_s-ry_c)**2.+(z_s-z_c)**2.
+            doc2=(rx_c-rx_obs)*(rx_c-rx_obs)+(ry_c-ry_obs)*(ry_c-ry_obs)+(z_c-z_obs)*(z_c-z_obs)
+            dsc2=dist_sq
             call cloudreflectance(zenith,cloudt,rcloud) ! cloud intensity from direct illum
             ! computing the cloud intensity toward the observer
             icloud=flux/omega*rcloud*doc2*omefov*dabs(dcos(azcl2)/dcos(azcl1))/dsc2/pi ! return to main
@@ -113,9 +117,13 @@
         
         
       else ! from ground
+        rx_sr=dble(x_sr)*dx
+        ry_sr=dble(y_sr)*dy
+        dist_sq=(rx_c-rx_sr)*(rx_c-rx_sr)+(ry_c-ry_sr)*(ry_c-ry_sr)+(z_c-z_sr)*(z_c-z_sr)
+        if (dist_sq .lt. 100.D0) return
         call anglezenithal(rx_s,ry_s,z_s,rx_sr,ry_sr,z_sr,zenith)
         ! computation of the transmittance between the source and the surface
-        distd=dsqrt((rx_s-rx_sr)**2.+(ry_s-ry_sr)**2.+(z_s-z_sr)**2.)
+        distd=dsqrt((rx_s-rx_sr)*(rx_s-rx_sr)+(ry_s-ry_sr)*(ry_s-ry_sr)+(z_s-z_sr)*(z_s-z_sr))
         call transmitm(zenith,z_s,z_sr,distd,transm,tranam,tabs)
         call transmita(zenith,z_s,z_sr,distd,haer,transa,tranaa)
         call transmita(zenith,z_s,z_sr,distd,hlay,transl,tranal)
@@ -166,9 +174,9 @@
         ! estimation of the half of the underlying angle of the solid angle ! this angle servira a obtenir un meilleur isime (moyenne) of
         ! P_dir for le cas of grans solid angles the , pvalno varie significativement sur +- ouvang.
         ouvang=dsqrt(omeg2/pi) ! Angle in radian.
-        ouvang=ouvang*180.D0/pi ! Angle in degrees.
+        ouvang=ouvang*rad2deg ! Angle in degrees.
         ! computation of the photometric function of the light fixture toward the reflection surface
-        anglez=idnint(180.D0*zenith/pi)+1
+        anglez=idnint(rad2deg*zenith)+1
         if (anglez.lt.0) anglez=-anglez
         if (anglez.gt.180) anglez=360-anglez
  
@@ -181,8 +189,8 @@
           if (naz.lt.0) naz=-naz
           if (naz.gt.181) naz=362-naz ! symetric function
           if (naz.eq.0) naz=1
-          P_indir=P_indir+pvalno(naz,stype)*dabs(dsin(pi*dble(naz)/180.D0))/2.
-          nbang=nbang+1.*dabs(dsin(pi*dble(naz)/180.D0))/2.
+          P_indir=P_indir+pvalno(naz,stype)*dabs(dsin(deg2rad*dble(naz)))/2.
+          nbang=nbang+1.*dabs(dsin(deg2rad*dble(naz)))/2.
         enddo
         P_indir=P_indir/nbang 
         flrefl=lamplu(x_s,y_s,stype)*P_indir*omeg2*transm*transa*transl
@@ -192,12 +200,12 @@
         call anglezenithal(rx_sr,ry_sr,z_sr,rx_c,ry_c,z_c,zenith)
         call blocking(x_sr,y_sr,z_sr,x_c,y_c,z_c,dx,dy,nbx,nby,altsol,drefle,ofill,obsH,hh,ff1,ff2)
         ! computation of the transmittance between the reflection surface and the 3rd scattering voxel
-        distd=dsqrt((rx_c-rx_sr)**2.+(ry_c-ry_sr)**2.+(z_c-z_sr)**2.)
+        distd=dsqrt(dist_sq)
         call transmitm(zenith,z_sr,z_c,distd,transm,tranam,tabs)
         call transmita(zenith,z_sr,z_c,distd,haer,transa,tranaa)
         call transmita(zenith,z_sr,z_c,distd,hlay,transl,tranal)
         ! computation of the solid angle of the 2nd scattering voxel seen from the reflecting surface
-        omega=1./distd**2.
+        omega=1.D0/dist_sq
         if (omega.gt.omemax) omega=0.D0   
         flux=irefl*omega*transm*transa*transl*(1.-ff1)*(1.-ff2)*hh
         !flux=irefl*omega*transm*transa*transl*(1.-ff1)*hh              
@@ -216,8 +224,8 @@
           if (cloudbase-z_c.le.1.2*iz*scal) then ! this is the cloud base interface
             call anglezenithal(rx_c,ry_c,z_c,rx_obs,ry_obs,z_obs,azcl1) ! zenith angle from cloud to observer
             call anglezenithal(rx_c,ry_c,z_c,rx_sr,ry_sr,z_sr,azcl2) ! zenith angle from source to cloud
-            doc2=(rx_c-rx_obs)**2.+(ry_c-ry_obs)**2.+(z_c-z_obs)**2.
-            dsc2=(rx_sr-rx_c)**2.+(ry_sr-ry_c)**2.+(z_sr-z_c)**2.
+            doc2=(rx_c-rx_obs)*(rx_c-rx_obs)+(ry_c-ry_obs)*(ry_c-ry_obs)+(z_c-z_obs)*(z_c-z_obs)
+            dsc2=dist_sq
             call cloudreflectance(zenith,cloudt,rcloud) ! cloud intensity from direct illum
             ! computing the cloud intensity toward the observer
             icloud=flux/omega*rcloud*doc2*omefov*dabs(dcos(azcl2)/dcos(azcl1))/dsc2/pi ! return to main
