@@ -209,7 +209,7 @@
             idift = idift + flux * pdif * scal * portio
 
             if (is_cloud) then
-               call anglezenithal(rx_c, ry_c, z_c, rx_difa, ry_difa, z_difa, azcl2)
+               call anglezenithal(rx_c, ry_c, z_c, rx_difb, ry_difb, z_difb, azcl2)
                call cloudreflectance(zenith, cloudt, rcloud)
                icloud = icloud + (flux / omega) * rcloud * doc2 * omefov * dabs(dcos(azcl2) / dcos(azcl1)) / ds4_sq / pi
             endif

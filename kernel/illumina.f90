@@ -176,7 +176,7 @@ program illumina
    real*8 t_dir_obs, t_diff_obs, p_eff_obs
    real*8 sigma_cld, r_blur, dist2_blur, w_blur, w_sum, cf_blur, lu_orig
    integer rad_pix, ii, jj, i_min_b, i_max_b, j_min_b, j_max_b
-
+   real*8 tau_c_blur, dz_eff_blur, tau_eff_blur
    verbose=1
    diamobj=1.D0
    rad2deg=180.D0/pi
@@ -451,6 +451,7 @@ program illumina
    dy=dx
 
    ! Etalement spatial gaussien pour les sources situees DANS le nuage (cloudbase <= z_s <= cloudtop)
+   ! Davis et al., 1997, "Off-beam lidar: An emerging technique in cloud remote sensing based on radiative Green-function theory in the diffusion domain"
    if ((x_obs .lt. 1) .or. (x_obs .gt. nbx) .or. (y_obs .lt. 1) .or. (y_obs .gt. nby)) then
       print*, 'ERROR: Observer coordinates out of bounds:', x_obs, y_obs, nbx, nby
       stop
@@ -468,11 +469,28 @@ program illumina
                   if (lu_orig .gt. 0.D0) then
                      z_s = altsol(i, j) + lampal(i, j)
                      if ((z_s .ge. cloudbase) .and. (z_s .le. cloudtop)) then
+                     ! values coherent with tau_cloud values and g=0.85 from Shapiro 1982
+                        select case (cloudt)
+                           case (1)
+                              tau_c_blur = 1.1D0
+                           case (2)
+                              tau_c_blur = 3.1D0
+                           case (3)
+                              tau_c_blur = 11.5D0
+                           case (4)
+                              tau_c_blur = 13.8D0
+                           case (5)
+                              tau_c_blur = 9.6D0
+                           case default
+                              tau_c_blur = 10.0D0
+                        end select
                         if (z_obs .lt. cloudbase) then
-                           sigma_cld = 0.5D0 * (z_s - cloudbase)
+                           dz_eff_blur = z_s - cloudbase
                         else
-                           sigma_cld = 0.5D0 * (cloudtop - z_s)
+                           dz_eff_blur = cloudtop - z_s
                         endif
+                        tau_eff_blur = tau_c_blur * (dz_eff_blur / max(1.D0, cloudtop - cloudbase))
+                        sigma_cld = dz_eff_blur / dsqrt(max(1.D0, 3.D0 * tau_eff_blur * (1.D0 - 0.85D0)))
                         if (sigma_cld .gt. 0.5D0 * dx) then
                            r_blur  = 2.5D0 * sigma_cld
                            rad_pix = min(25, idnint(r_blur / dx))
@@ -744,7 +762,8 @@ program illumina
             call transmita(zenith,z_obs,z_s,ddir_obs,haer,transa,tranaa)
             call transmita(zenith,z_obs,z_s,ddir_obs,hlay,transl,tranal)
             if (dang.lt.dfov) then
-               direct=direct+lamplu(x_s,y_s,stype)*transa*transm*transl*p_eff_obs*omega*(1.D0-ff1)*(1.D0-ff2)*hh/(pi*dfov*dfov)
+               direct=direct+lamplu(x_s,y_s,stype)*transa*transm*transl*(t_dir_obs*P_dir)*omega*(1.D0-ff1)*(1.D0-ff2)*hh/ &
+               (pi*dfov*dfov)
             endif
             irdirect=irdirect+lamplu(x_s,y_s,stype)*transa*transm*transl*p_eff_obs*omega*(1.D0-ff1)*(1.D0-ff2)*hh
          endif
@@ -776,10 +795,11 @@ program illumina
             call transmita(zenith,z_obs,z_sr,ddir_obs,haer,transa,tranaa)
             call transmita(zenith,z_obs,z_sr,ddir_obs,hlay,transl,tranal)
             if (dang.lt.dfov) then
-               rdirect=rdirect+irefl1*(t_dir_obs+t_diff_obs)*omega*transa*transm*transl*hh*(1.D0-ff1)*(1.D0-ff2)/(pi*dfov*dfov)
+               rdirect=rdirect+irefl1*t_dir_obs*omega*transa*transm*transl*hh*(1.D0-ff1)*(1.D0-ff2)/(pi*dfov*dfov)
             endif
             irrdirect=irrdirect+irefl1*(t_dir_obs+t_diff_obs)*omega*transa*transm*transl*hh*(1.D0-ff1)*(1.D0-ff2)
          endif
+
       endif
    enddo
    radius_2=7000.D0
@@ -1064,7 +1084,11 @@ program illumina
          endif
       enddo
    endif
-   if ((cloudt .ne. 0) .and. (z_obs .lt. cloudbase)) then
+   ! Empirical cloud cover scaling in mag/arcsec^2 per % of cloud cover (Pogson factor 0.4)
+   ! Based on Tomasz Sciezor's SQM cloud-cover relation, as implemented in Aube & Simoneau (2018), JQSRT 211, 25-34
+   ! Tomasz Sciezor (2020) The impact of clouds on the brightness of the night sky, Journal of
+   ! Quantitative Spectroscopy & Radiative Transfer
+   if ((cloudt .ne. 0) .and. (cloudfrac .gt. 0.D0) .and. (z_obs .lt. cloudbase)) then
       cloud_factor = 10.D0**(0.4D0 * (100.D0 - cloudfrac) * cloudslope)
       fctcld = fctcld * cloud_factor
       do isrc = 1, nsrc_act
