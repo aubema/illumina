@@ -84,11 +84,16 @@ def OPAC(wavelengths):
                 ext_type[j] = np.interp(wl / 1000, wl_prop[:, 0], wl_prop[:, 1])
                 scat_type[j] = np.interp(wl / 1000, wl_prop[:, 0], wl_prop[:, 2])
                 # cubic interpolation for a given wl and angle
-                pf_function = interpolate.interp2d(
-                    scat_angle, wl_prop[:, 0], pf_array, kind="cubic"
+                pf_function = interpolate.RectBivariateSpline(
+                    wl_prop[:, 0],
+                    scat_angle,
+                    pf_array,
+                    kx=min(3, len(wl_prop[:, 0]) - 1),
+                    ky=3,
                 )
                 # pf function i=angle, j=type
-                pf_type[:, j] = pf_function(np.arange(181), wl / 1000)
+                pf_type[:, j] = pf_function(wl / 1000, np.arange(181))[0]
+
 
             # creating the variables of the specific combination of aerosols
             # single scattering albedo

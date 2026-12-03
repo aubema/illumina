@@ -26,6 +26,7 @@ reflectance:
 
 # --- Atmospheric & aerosol optical properties ---
 air_pressure: 101.3                        # Ground level pressure [kPa]
+relative_humidity: 80
 aerosol_profile: U                         # Aerosol profile. 'CC','CA','CP','U','D'.'MC','MP','ART','ANT','Manual'. See aerosol_guide.txt
 aerosol_optical_depth: 0.15                # AOD at 500 nm
 angstrom_coefficient: 1.3                  # Angstrom exponent

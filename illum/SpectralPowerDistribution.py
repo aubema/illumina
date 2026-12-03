@@ -174,8 +174,8 @@ def interpolate(spd, wavelengths):
 
 def integral(spd, norm=None):
     if norm is None:
-        return np.trapz(spd.data, spd.wavelengths)
-    return np.trapz(spd.interpolate(norm).data * norm.data, norm.wavelengths)
+        return np.trapezoid(spd.data, spd.wavelengths)
+    return np.trapezoid(spd.interpolate(norm).data * norm.data, norm.wavelengths)
 
 
 def normalize(spd, norm=None):
