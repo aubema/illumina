@@ -1,31 +1,9 @@
 !-----------------------------------------------------------------------
-!
-!=======================================================================
-! Routine thirdscat
-! Calculation of the third scattering 
-! part of Illumina v3 (Optimized: Adaptive Grid + Precomputed irefl_in)
+! Routine thirdscat (Adaptive Grid + Precomputed irefl_in + cloudtrans)
 !-----------------------------------------------------------------------
-!   
-!    Copyright (C) 2024  Martin Aube
-!
-!    This program is free software: you can redistribute it and/or modify
-!    it under the terms of the GNU General Public License as published by
-!    the Free Software Foundation, either version 3 of the License, or
-!    (at your option) any later version.
-!
-!    This program is distributed in the hope that it will be useful,
-!    but WITHOUT ANY WARRANTY; without even the implied warranty of
-!    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-!    GNU General Public License for more details.
-!
-!    You should have received a copy of the GNU General Public License
-!    along with this program.  If not, see <http://gnu.org>.
-!
-!    Contact: aubema@gmail.com
-!
       subroutine thirdscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz,lamplu,ofill,srefl,drefle, &
-      reflsiz,obsH,altsol,inclix,incliy,pvalno,stype,zondif,siz,volu,ndif,tranam,tabs,tranaa,tranal,secdif,secdil, &
-      fdifan,fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,omefov,scal,portio,idift,icloud,irefl_in)
+      reflsiz,obsH,altsol,inclix,incliy,pvalno,stype,zondif,siz,ndif,tranam,tabs,tranaa,tranal,secdif,secdil, &
+      fdifan,fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac,omefov,scal,portio,idift,icloud,irefl_in)
       implicit none
       integer width,nzon,max_vox
       real*8 pi                                                 
@@ -34,14 +12,14 @@
       integer rho,x_s,y_s,x_c,y_c,x_sr,y_sr,ndif,is3a,is3b,jda,jdb,ida,idb,stype,anglez,cloudt
       integer x_obs,y_obs,nbx,nby,nvalid,iv
       real*8 z_s,z_c,z_sr,lamplu(width,width,nzon),zondif(3000000,5),siz,tranam,tranaa,tranal,secdif,secdil
-      real*8 haer,hlay,dx,dy,cloudbase,volu,icloud,ofill(width,width),drefle(width,width),obsH(width,width)
+      real*8 haer,hlay,dx,dy,cloudbase,cloudtop,cloudfrac,icloud,ofill(width,width),drefle(width,width),obsH(width,width)
       real*8 altsol(width,width),fdifan(181),fdifl(181),pvalno(181,nzon)
-      real*8 un,pdif,omega,omemax,hh,ff1,ff2,zenith,flux,rx_difa,ry_difa,rx_difb,ry_difb,z_difa,z_difb
+      real*8 un,pdif,omega,hh,ff1,ff2,zenith,flux,rx_difa,ry_difa,rx_difb,ry_difb,z_difa,z_difb
       real*8 idif,idift,rx_sr,ry_sr,rx_s,ry_s,rx_c,ry_c,distd,transm,tabs,transa
       real*8 transl,P_dif,angdif,inclix(width,width),incliy(width,width),reflsiz
       real*8 irefl,irefl_in,iz,rcloud,doc2,omefov,azcl1,azcl2
       real*8 rx_obs,ry_obs,z_obs,srefl,scal,portio
-      real*8 rad2deg
+      real*8 rad2deg,t_dir,t_diff,p_eff
       real*8 ds1_sq,ds2_sq,ds3_sq,ds4_sq
       real*8 block_fac,flux_b
       logical is_cloud
@@ -50,7 +28,6 @@
 
       un=1.D0
       rad2deg=180.D0/pi
-      omemax=0.01D0
 
       rx_s=dble(x_s)*dx
       ry_s=dble(y_s)*dy
@@ -71,13 +48,15 @@
          ry_sr = dble(y_sr) * dy
       endif
 
-      ! 1. Pre-filter valid scattering voxels ONCE (O(ndif))
       nvalid = 0
       do iv = 1, ndif
          rx_difa = zondif(iv, 1)
          ry_difa = zondif(iv, 2)
          z_difa  = zondif(iv, 3)
-         if ((z_difa .gt. 35000.D0) .or. (z_difa .gt. cloudbase)) cycle
+         if (z_difa .gt. 35000.D0) cycle
+         if ((z_obs .lt. cloudbase) .and. (z_difa .gt. cloudbase)) cycle
+         if ((z_obs .gt. cloudtop) .and. (z_difa .ge. cloudbase) .and. (z_difa .le. cloudtop)) cycle
+
          ida = idnint(rx_difa / dx)
          jda = idnint(ry_difa / dy)
          if (ida .gt. width) ida = width
@@ -102,7 +81,6 @@
 
       if (nvalid .lt. 2) return
 
-      ! 2. Precompute incident flux_a(1..nvalid) on Voxel A ONCE (O(nvalid))
       do is3a = 1, nvalid
          flux_a(is3a) = 0.D0
          rx_difa = vx(is3a)
@@ -128,7 +106,9 @@
             omega = 1.D0 / ds3_sq
             anglez = idnint(rad2deg * zenith) + 1
             P_dif = pvalno(anglez, stype)
-            flux_a(is3a) = lamplu(x_s, y_s, stype) * P_dif * omega * transm * transa * transl * block_fac
+            call cloudtrans(z_s, z_difa, zenith, cloudt, cloudbase, cloudtop, cloudfrac, t_dir, t_diff)
+            p_eff = t_dir * P_dif + t_diff * (dabs(dcos(zenith)) / pi)
+            flux_a(is3a) = lamplu(x_s, y_s, stype) * p_eff * omega * transm * transa * transl * block_fac
          else
             ds1_sq = (rx_sr - rx_difa)*(rx_sr - rx_difa) + (ry_sr - ry_difa)*(ry_sr - ry_difa) + (z_sr - z_difa)*(z_sr - z_difa)
             if ((ds1_sq .lt. vdss_sq(is3a)) .or. (ds1_sq .lt. 100.D0) .or. (ds3_sq .lt. vdss_sq(is3a))) cycle
@@ -142,17 +122,17 @@
             call transmita(zenith, z_sr, z_difa, distd, haer, transa, tranaa)
             call transmita(zenith, z_sr, z_difa, distd, hlay, transl, tranal)
 
+            call cloudtrans(z_sr, z_difa, zenith, cloudt, cloudbase, cloudtop, cloudfrac, t_dir, t_diff)
             omega = 1.D0 / ds1_sq
-            flux_a(is3a) = irefl * omega * transm * transa * transl * block_fac
+            flux_a(is3a) = irefl * (t_dir + t_diff) * omega * transm * transa * transl * block_fac
          endif
       enddo
-      is_cloud = (cloudt .ne. 0) .and. (cloudbase - z_c .le. iz * scal)
+      is_cloud = (cloudt .ne. 0) .and. (z_obs .lt. cloudbase) .and. (cloudbase - z_c .le. 1.2D0 * iz * scal)
       if (is_cloud) then
          call anglezenithal(rx_c, ry_c, z_c, rx_obs, ry_obs, z_obs, azcl1)
          doc2 = (rx_c - rx_obs)*(rx_c - rx_obs) + (ry_c - ry_obs)*(ry_c - ry_obs) + (z_c - z_obs)*(z_c - z_obs)
       endif
 
-      ! 3. Double loop over valid voxels only
       do is3a = 1, nvalid
          if (flux_a(is3a) .le. 0.D0) cycle
 
@@ -169,7 +149,6 @@
             ry_difb = vy(is3b)
             z_difb  = vz(is3b)
 
-            ! Distance checks for middle leg A -> B and final leg B -> C
             ds2_sq = (rx_difb - rx_difa)*(rx_difb - rx_difa) + (ry_difb - ry_difa)*(ry_difb - ry_difa) + (z_difb - z_difa)*(z_difb - z_difa)
             if ((ds2_sq .lt. max(vdss_sq(is3a), vdss_sq(is3b))) .or. (ds2_sq .lt. 100.D0) .or. (ds2_sq .gt. 4.9D7)) cycle
 
@@ -179,12 +158,10 @@
             idb = vi(is3b)
             jdb = vj(is3b)
 
-            ! Early blocking check on A -> B
             call blocking(ida, jda, z_difa, idb, jdb, z_difb, dx, dy, nbx, nby, altsol, drefle, ofill, obsH, hh, ff1, ff2)
             block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
             if (block_fac .le. 0.D0) cycle
 
-            ! First scattering at Voxel A (source/ground -> difa -> difb)
             if (rho .eq. 0) then
                call angle3points(rx_s, ry_s, z_s, rx_difa, ry_difa, z_difa, rx_difb, ry_difb, z_difb, angdif)
             else
@@ -194,39 +171,37 @@
             idif = flux_a(is3a) * pdif * vvol(is3a)
             if (idif .le. 0.D0) cycle
 
-            ! Propagation A -> B and second scattering at Voxel B (difa -> difb -> c)
             call anglezenithal(rx_difa, ry_difa, z_difa, rx_difb, ry_difb, z_difb, zenith)
             distd = dsqrt(ds2_sq)
             call transmitm(zenith, z_difa, z_difb, distd, transm, tranam, tabs)
             call transmita(zenith, z_difa, z_difb, distd, haer, transa, tranaa)
             call transmita(zenith, z_difa, z_difb, distd, hlay, transl, tranal)
 
+            call cloudtrans(z_difa, z_difb, zenith, cloudt, cloudbase, cloudtop, cloudfrac, t_dir, t_diff)
             omega = 1.D0 / ds2_sq
-            flux_b = idif * omega * transm * transa * transl * block_fac
+            flux_b = idif * (t_dir + t_diff) * omega * transm * transa * transl * block_fac
             call angle3points(rx_difa, ry_difa, z_difa, rx_difb, ry_difb, z_difb, rx_c, ry_c, z_c, angdif)
             call diffusion(angdif, tranam, tranaa, tranal, un, secdif, secdil, fdifan, fdifl, haer, hlay, pdif, z_difb)
             idif = flux_b * pdif * vvol(is3b)
             if (idif .le. 0.D0) cycle
 
-            ! Early blocking check on B -> C
             call blocking(idb, jdb, z_difb, x_c, y_c, z_c, dx, dy, nbx, nby, altsol, drefle, ofill, obsH, hh, ff1, ff2)
             block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
             if (block_fac .le. 0.D0) cycle
 
-            ! Propagation B -> C and third scattering toward observer (difb -> c -> obs)
             call anglezenithal(rx_difb, ry_difb, z_difb, rx_c, ry_c, z_c, zenith)
             distd = dsqrt(ds4_sq)
             call transmitm(zenith, z_difb, z_c, distd, transm, tranam, tabs)
             call transmita(zenith, z_difb, z_c, distd, haer, transa, tranaa)
             call transmita(zenith, z_difb, z_c, distd, hlay, transl, tranal)
 
+            call cloudtrans(z_difb, z_c, zenith, cloudt, cloudbase, cloudtop, cloudfrac, t_dir, t_diff)
             omega = 1.D0 / ds4_sq
-            flux = idif * omega * transm * transa * transl * block_fac
+            flux = idif * (t_dir + t_diff) * omega * transm * transa * transl * block_fac
             call angle3points(rx_difb, ry_difb, z_difb, rx_c, ry_c, z_c, rx_obs, ry_obs, z_obs, angdif)
             call diffusion(angdif, tranam, tranaa, tranal, un, secdif, secdil, fdifan, fdifl, haer, hlay, pdif, z_c)
             idift = idift + flux * pdif * scal * portio
 
-            ! Cloud base contribution
             if (is_cloud) then
                call anglezenithal(rx_c, ry_c, z_c, rx_difa, ry_difa, z_difa, azcl2)
                call cloudreflectance(zenith, cloudt, rcloud)

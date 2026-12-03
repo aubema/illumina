@@ -331,8 +331,13 @@ def batches(
                     "5=Stratocumulus",
                 ),
                 (P["cloud_base"], "Cloud base altitude [m]"),
+                (
+                    P.get("cloud_top", P["cloud_base"] + 1000.0),
+                    "Cloud top altitude [m]",
+                ),
                 (P["cloud_fraction"], "Cloud fraction"),
             ),
+
             (("", ""),),
         )
 
@@ -366,9 +371,10 @@ def batches(
             f.write("cp %s.in illumina.in\n" % unique_ID)
             f.write("./illumina\n")
             f.write(f"mv {exp_name}.out {exp_name}_{unique_ID}.out\n")
-            #f.write(f"mv {exp_name}_pcl1.bin {exp_name}_pcl1_{unique_ID}.bin\n")
-            #f.write(f"mv {exp_name}_pcl2.bin {exp_name}_pcl2_{unique_ID}.bin\n")
-            #f.write(f"mv {exp_name}_pcl3.bin {exp_name}_pcl3_{unique_ID}.bin\n")           
+            f.write(
+                f"mv {exp_name}_contrib_tot.bin {exp_name}_contrib_tot_{unique_ID}.bin\n"
+            )
+     
 
     print("Final count:", count)
 

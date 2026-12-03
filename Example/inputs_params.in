@@ -21,7 +21,8 @@ observer_elevation: 10         # elevation above ground level [m]
 air_pressure: 101.3            # lowest domain level atmospheric pressure [kPa]
 reflection_radius: 9.99        # radius around light sources where reflections can occur (m)
 cloud_model: 0                 # cloud model selection 0=clear, 1=Thin Cirrus/Cirrostratus, 2=Thick Cirrus/Cirrostratus, 3=Altostratus/Altocumulus, 4=Stratocumulus,  5=Cumulus/Cumulonimbus
-cloud_base: 0                  # height of the cloud base [m]
+cloud_base: 1000.0             # height of the cloud base [m]
+cloud_top: 2000.0              # height of the cloud top [m]
 cloud_fraction: 0              # Cloud cover fraction (0-100)
 stop_limit: 5000.              # Stop computation when the new voxel contribution is less than 1/stoplim of the cumulated flux (suggested value = 5000.)
 single_scattering: True        # Activate single scattering (True/False)

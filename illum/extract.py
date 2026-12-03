@@ -182,27 +182,33 @@ def extract(exec_dir, contrib=False, params=(), full=False, profile=False):
                     contributions[key] = copy(MSDOpen(blank))
 
                 if oname == basename + ".out":
-                    pcl_name = [s for s in filenames if "pcl.bin" in s][0]
+                    contrib_files = [s for s in filenames if "contrib_tot.bin" in s]
+                    if not contrib_files:
+                        contrib_files = [s for s in filenames if "pcl.bin" in s]
+                    pcl_name = contrib_files[0]
                 else:
-                    pcl_name = "_".join([basename, "pcl", params_name + ".bin"])
+                    pcl_name = "_".join([basename, "contrib_tot", params_name + ".bin"])
+                    if not os.path.isfile(os.path.join(dirpath, pcl_name)):
+                        pcl_name = "_".join([basename, "pcl", params_name + ".bin"])
                 pcl_path = os.path.join(dirpath, pcl_name)
                 pcl_data = load_bin(pcl_path)
-                pcl_data *= val / pcl_data.sum()
-                b = (pcl_data.shape[0] - contributions[key][n_layer].shape[0]) // 2
-                contributions[key][n_layer] = pcl_data[b:-b, b:-b] if b else pcl_data
+                if pcl_data.sum() > 0:
+                    pcl_data *= val / pcl_data.sum()
+
 
     if full:
         results_names = ["Case"] + [s[: s.index("(")] for s in lines[idx_results::2]]
         print("\t".join(results_names))
         for key, vals in outputs.items():
             print(key, *vals, sep="\t")
-        if contrib:
-            contributions[key].save(key)
+            if contrib:
+                contributions[key].save(key)
     else:
         for key, val in skyglow.items():
             print(key, val, sep="\t")
             if contrib:
                 contributions[key].save(key)
+
     if profile:
         length = np.diff(prof_dist, prepend=0)
         for key, val in profiles.items():
