@@ -20,7 +20,12 @@
       z_max = max(z1, z2)
       if (z_max .le. cloudbase) return
       if (z_min .ge. cloudtop) return
-
+      ! Nominal vertical cloud optical depths (tau_c) derived by two-stream
+      ! Delta-Eddington inversion (Joseph et al. 1976, JAS 33, 2452-2459)
+      ! of the zenith cloud albedos R_cloud(0) from Shapiro (1982, AFGL-TR-82-0039, Table 10)
+      ! as implemented in cloudreflectance.f, assuming conservative scattering (omega_0 = 1)
+      ! and standard cloud droplet asymmetry factor g = 0.85:
+      !   tau_c = R_cloud(0) / [ 0.75 * (1 - g) * (1 - R_cloud(0)) ]
       select case (cloudt)
          case (1) ! Thin Cirrus / Cirrostratus
             tau_c = 1.1D0
