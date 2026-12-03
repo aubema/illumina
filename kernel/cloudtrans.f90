@@ -1,22 +1,25 @@
 !=======================================================================
 ! Routine cloudtrans
 ! Calcule la transmittance directe (t_dir) et diffuse (t_diff) a travers
-! une couche nuageuse [cloudbase, cloudtop] pour un trajet montant z1 -> z2
-! Calibree sur cloudreflectance.f (Shapiro 1982 Table 10)
+! une couche nuageuse [cloudbase, cloudtop] pour tout trajet z1 -> z2
+! (montant ou descendant) - Calibree sur Shapiro (1982) Table 10
 !=======================================================================
       subroutine cloudtrans(z1,z2,zenith,cloudt,cloudbase,cloudtop,cloudfrac,t_dir,t_diff)
       implicit none
       real*8 z1,z2,zenith,cloudbase,cloudtop,cloudfrac,t_dir,t_diff
       integer cloudt
-      real*8 tau_c,dz_cloud,z_low,z_high,frac_path,tau_eff
+      real*8 tau_c,dz_cloud,z_min,z_max,z_low,z_high,frac_path,tau_eff
       real*8 cos_z,cf,rcloud,t_tot_full,t_tot_part,t_beam,t_scat
 
       t_dir  = 1.D0
       t_diff = 0.D0
 
       if ((cloudt .lt. 1) .or. (cloudt .gt. 5)) return
-      if (z2 .le. cloudbase) return
-      if (z1 .ge. cloudtop) return
+
+      z_min = min(z1, z2)
+      z_max = max(z1, z2)
+      if (z_max .le. cloudbase) return
+      if (z_min .ge. cloudtop) return
 
       select case (cloudt)
          case (1) ! Thin Cirrus / Cirrostratus
@@ -29,13 +32,11 @@
             tau_c = 13.8D0
          case (5) ! Cumulus / Cumulonimbus
             tau_c = 9.6D0
-         case default
-            tau_c = 10.0D0
       end select
 
       dz_cloud = max(1.D0, cloudtop - cloudbase)
-      z_low    = max(z1, cloudbase)
-      z_high   = min(z2, cloudtop)
+      z_low    = max(z_min, cloudbase)
+      z_high   = min(z_max, cloudtop)
       if (z_high .le. z_low) return
 
       frac_path = (z_high - z_low) / dz_cloud

@@ -127,7 +127,13 @@
             flux_a(is3a) = irefl * (t_dir + t_diff) * omega * transm * transa * transl * block_fac
          endif
       enddo
-      is_cloud = (cloudt .ne. 0) .and. (z_obs .lt. cloudbase) .and. (cloudbase - z_c .le. 1.2D0 * iz * scal)
+      if (rho .eq. 0) then
+         is_cloud = (cloudt .ne. 0) .and. (z_obs .lt. cloudbase) .and. (z_s .lt. cloudbase) .and. &
+                    (cloudbase - z_c .le. 1.2D0 * iz * scal)
+      else
+         is_cloud = (cloudt .ne. 0) .and. (z_obs .lt. cloudbase) .and. (z_sr .lt. cloudbase) .and. &
+                    (cloudbase - z_c .le. 1.2D0 * iz * scal)
+      endif
       if (is_cloud) then
          call anglezenithal(rx_c, ry_c, z_c, rx_obs, ry_obs, z_obs, azcl1)
          doc2 = (rx_c - rx_obs)*(rx_c - rx_obs) + (ry_c - ry_obs)*(ry_c - ry_obs) + (z_c - z_obs)*(z_c - z_obs)

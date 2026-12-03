@@ -61,7 +61,7 @@
          call diffusion(angdif,tranam,tranaa,tranal,un,secdif,secdil,fdifan,fdifl,haer,hlay,pdif,z_c)
          idif=flux*pdif*scal*portio
 
-         if ((cloudt.ne.0).and.(z_obs.lt.cloudbase)) then
+         if ((cloudt.ne.0).and.(z_obs.lt.cloudbase).and.(z_s.lt.cloudbase)) then
             if (cloudbase-z_c.le.1.2D0*iz*scal) then
                call anglezenithal(rx_c,ry_c,z_c,rx_obs,ry_obs,z_obs,azcl1)
                call anglezenithal(rx_c,ry_c,z_c,rx_s,ry_s,z_s,azcl2)
@@ -99,7 +99,7 @@
          call diffusion(angdif,tranam,tranaa,tranal,un,secdif,secdil,fdifan,fdifl,haer,hlay,pdif,z_c)
          idif=flux*pdif*scal*portio
 
-         if ((cloudt.ne.0).and.(z_obs.lt.cloudbase)) then
+         if ((cloudt.ne.0).and.(z_obs.lt.cloudbase).and.(z_sr.lt.cloudbase)) then
             if (cloudbase-z_c.le.1.2D0*iz*scal) then
                call anglezenithal(rx_c,ry_c,z_c,rx_obs,ry_obs,z_obs,azcl1)
                call anglezenithal(rx_c,ry_c,z_c,rx_sr,ry_sr,z_sr,azcl2)

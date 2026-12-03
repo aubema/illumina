@@ -60,7 +60,6 @@
 !  Contact: aubema@gmail.com
 !
 !
-!
 program illumina
    implicit none
    integer width,nzon
@@ -175,6 +174,9 @@ program illumina
    character*256 line_in
    integer ios
    real*8 t_dir_obs, t_diff_obs, p_eff_obs
+   real*8 sigma_cld, r_blur, dist2_blur, w_blur, w_sum, cf_blur, lu_orig
+   integer rad_pix, ii, jj, i_min_b, i_max_b, j_min_b, j_max_b
+
    verbose=1
    diamobj=1.D0
    rad2deg=180.D0/pi
@@ -223,7 +225,6 @@ program illumina
    endif
    read(1,*)
    close(1)
-
    if (angvis.gt.90.D0) then
       print*,'Error: elevation angle larger than 90 deg'
       stop
@@ -449,6 +450,64 @@ program illumina
    enddo
    dy=dx
 
+   ! Etalement spatial gaussien pour les sources situees DANS le nuage (cloudbase <= z_s <= cloudtop)
+   if ((x_obs .lt. 1) .or. (x_obs .gt. nbx) .or. (y_obs .lt. 1) .or. (y_obs .gt. nby)) then
+      print*, 'ERROR: Observer coordinates out of bounds:', x_obs, y_obs, nbx, nby
+      stop
+   endif
+   z_obs = z_o + altsol(x_obs, y_obs)
+   if ((cloudt .ge. 1) .and. (cloudt .le. 5) .and. (cloudfrac .gt. 0.D0)) then
+
+      cf_blur = max(0.D0, min(1.D0, cloudfrac / 100.D0))
+      do stype = 1, ntype
+         if (totlu(stype) .ne. 0.D0) then
+            val2d(1:nbx, 1:nby) = 0.D0
+            do j = 1, nby
+               do i = 1, nbx
+                  lu_orig = lamplu(i, j, stype)
+                  if (lu_orig .gt. 0.D0) then
+                     z_s = altsol(i, j) + lampal(i, j)
+                     if ((z_s .ge. cloudbase) .and. (z_s .le. cloudtop)) then
+                        if (z_obs .lt. cloudbase) then
+                           sigma_cld = 0.5D0 * (z_s - cloudbase)
+                        else
+                           sigma_cld = 0.5D0 * (cloudtop - z_s)
+                        endif
+                        if (sigma_cld .gt. 0.5D0 * dx) then
+                           r_blur  = 2.5D0 * sigma_cld
+                           rad_pix = min(25, idnint(r_blur / dx))
+                           i_min_b = max(1, i - rad_pix)
+                           i_max_b = min(nbx, i + rad_pix)
+                           j_min_b = max(1, j - rad_pix)
+                           j_max_b = min(nby, j + rad_pix)
+                           w_sum = 0.D0
+                           do jj = j_min_b, j_max_b
+                              do ii = i_min_b, i_max_b
+                                 dist2_blur = (dble(ii - i)*dx)**2 + (dble(jj - j)*dy)**2
+                                 w_sum = w_sum + dexp(-0.5D0 * dist2_blur / (sigma_cld * sigma_cld))
+                              enddo
+                           enddo
+                           val2d(i, j) = val2d(i, j) + (1.D0 - cf_blur) * lu_orig
+                           do jj = j_min_b, j_max_b
+                              do ii = i_min_b, i_max_b
+                                 dist2_blur = (dble(ii - i)*dx)**2 + (dble(jj - j)*dy)**2
+                                 w_blur = dexp(-0.5D0 * dist2_blur / (sigma_cld * sigma_cld)) / w_sum
+                                 val2d(ii, jj) = val2d(ii, jj) + cf_blur * lu_orig * w_blur
+                              enddo
+                           enddo
+                        else
+                           val2d(i, j) = val2d(i, j) + lu_orig
+                        endif
+                     else
+                        val2d(i, j) = val2d(i, j) + lu_orig
+                     endif
+                  endif
+               enddo
+            enddo
+            lamplu(1:nbx, 1:nby, stype) = val2d(1:nbx, 1:nby)
+         endif
+      enddo
+   endif
    nsrc_act = 0
    do stype = 1, ntype
       if (totlu(stype) .ne. 0.D0) then
@@ -502,6 +561,7 @@ program illumina
          enddo
       endif
    enddo
+
    nrefl_act = 0
    do isrc = 1, nsrc_act
       x_s = src_x(isrc)
@@ -618,7 +678,8 @@ program illumina
                      nbang = nbang + sin_table(naz)
                   enddo
                   P_indir = P_indir / nbang
-                  flrefl = lamplu(x_s, y_s, stype) * P_indir * omeg2 * transm * transa * transl
+                  call cloudtrans(z_s, z_sr, angzen, cloudt, cloudbase, cloudtop, cloudfrac, t_dir_obs, t_diff_obs)
+                  flrefl = lamplu(x_s, y_s, stype) * P_indir * (t_dir_obs + t_diff_obs) * omeg2 * transm * transa * transl
                   irefl_val = flrefl * srefl / pi
 
                   if (irefl_val .gt. 0.D0) then
@@ -845,7 +906,7 @@ program illumina
 
                               if (scat_level.gt.1) then
                                  if ((flux_2.gt.flux_total/(10.D0*stoplim)).or.(flux_total_2.eq.0.D0).or. &
-                                 (z_c-z_obs.lt.3000.D0)) then
+                                 ((z_c-z_obs.lt.3000.D0).and.(z_c.lt.6000.D0))) then
                                     call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_2,zondi2,ndiff2,siz2,size_0,500.D0)
                                     idif2=0.D0
                                     icloud=0.D0
@@ -863,7 +924,7 @@ program illumina
 
                               if (scat_level.gt.2) then
                                  if ((flux_3.gt.flux_total/(20.D0*stoplim)).or.(flux_total_3.eq.0.D0).or. &
-                                 (z_c-z_obs.lt.3000.D0)) then
+                                 ((z_c-z_obs.lt.3000.D0).and.(z_c.lt.6000.D0))) then
                                     call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_3,zondi3,ndiff3,siz3,size_0,1600.D0)
                                     idif3=0.D0
                                     icloud=0.D0
@@ -902,7 +963,7 @@ program illumina
 
                                     if (scat_level.gt.1) then
                                        if ((flux_2.gt.flux_total/(10.D0*stoplim)).or.(flux_total_2.eq.0.D0).or. &
-                                       (z_c-z_obs.lt.3000.D0)) then
+                                       ((z_c-z_obs.lt.3000.D0).and.(z_c.lt.6000.D0))) then
                                           if (reflsiz.gt.500.D0) then
                                              call zone_scat(rx_sr,ry_sr,z_sr,rx_c,ry_c,z_c,radius_2,zondi2,ndiff2,siz2,size_0, &
                                              500.D0)
@@ -923,7 +984,7 @@ program illumina
 
                                     if (scat_level.gt.2) then
                                        if ((flux_3.gt.flux_total/(20.D0*stoplim)).or.(flux_total_3.eq.0.D0).or. &
-                                       (z_c-z_obs.lt.3000.D0)) then
+                                       ((z_c-z_obs.lt.3000.D0).and.(z_c.lt.6000.D0))) then
                                           if (reflsiz.gt.500.D0) then
                                              call zone_scat(rx_sr,ry_sr,z_sr,rx_c,ry_c,z_c,radius_3,zondi3,ndiff3,siz3,size_0, &
                                              1600.D0)
@@ -1003,7 +1064,6 @@ program illumina
          endif
       enddo
    endif
-
    if ((cloudt .ne. 0) .and. (z_obs .lt. cloudbase)) then
       cloud_factor = 10.D0**(0.4D0 * (100.D0 - cloudfrac) * cloudslope)
       fctcld = fctcld * cloud_factor
@@ -1070,3 +1130,4 @@ program illumina
    if (allocated(src_refl_start)) deallocate(src_refl_start, src_refl_end)
    stop
 end
+
