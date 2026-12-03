@@ -1,38 +1,54 @@
-# input parameters
+# ==============================================================================
+# Configuration file for ILLUMINA (inputs_params.in)
+# Any parameter (except names/inventories) can be a single scalar OR a YAML list
+# (e.g., [30.0, 60.0, 90.0]) to generate a batch grid of simulations.
+# ==============================================================================
+
+# --- General experiment & batch settings ---
 exp_name: Hawaii
-zones_inventory: inventory.txt
-lamps_inventory:
-nb_bins: 9
-lambda_min: 470                # [nm]
-lambda_max: 740                # [nm]
-reflectance:
-    asphalt: 0.8
-    grass: 0.2
-    snow: 0
-aerosol_profile: U             # Aerosol profile. 'CC','CA','CP','U','D'.'MC','MP','ART','ANT','Manual'. See aerosol_guide.txt
-layer_type: CC                 # Additional layer. Same choices as aerosol_profile. Set 'layer_aod' to 0 to disable.
-relative_humidity: 80
-estimated_computing_time: 1    # estimated computing time per case [h]
 batch_file_name: batch
-road_orientation: False        # The final azimuth angles will be determined with azimuth_angle (see below) relative to the direction between the observer and the nearest point of the nearest road instead of relative to the north. (WARNING: Can be slow for large domains)
-observer_obstacles: False      # Model the blocking effect of obstacles around the observer
-# parameters after here can be lists
-observer_elevation: 10         # elevation above ground level [m]
-air_pressure: 101.3            # lowest domain level atmospheric pressure [kPa]
-reflection_radius: 9.99        # radius around light sources where reflections can occur (m)
-cloud_model: 0                 # cloud model selection 0=clear, 1=Thin Cirrus/Cirrostratus, 2=Thick Cirrus/Cirrostratus, 3=Altostratus/Altocumulus, 4=Stratocumulus,  5=Cumulus/Cumulonimbus
-cloud_base: 1000.0             # height of the cloud base [m]
-cloud_top: 2000.0              # height of the cloud top [m]
-cloud_fraction: 0              # Cloud cover fraction (0-100)
-stop_limit: 5000.              # Stop computation when the new voxel contribution is less than 1/stoplim of the cumulated flux (suggested value = 5000.)
-single_scattering: True        # Activate single scattering (True/False)
-double_scattering: True        # Activate double scattering (True/False)
-elevation_angle: [90]
-azimuth_angle: [0,60,120,180,240,300]
-direct_fov: 5                  # Field of view for the direct radiance calculations [deg]
-aerosol_optical_depth: 0.11    # AOD value at 500 nm
-angstrom_coefficient: 0.7      # angstrom exponent value
-aerosol_height: 2000           # Aerosol scale height [m]
-layer_aod: 0.1                 # Layer's AOD value at 500 nm
-layer_alpha: 1.0               # Layer's angstrom exponent value
-layer_height: 2000             # Layer's scale height [m]
+estimated_computing_time: 2                # SLURM walltime in hours
+
+# --- Inventories & spectral bands (used by `illum inputs` / `illum alternate`) ---
+zones_inventory:  zones.dat                # Set to null if unused
+lamps_inventory:  lamps.dat                # Set to null if unused
+road_orientation: false                    # Compute street bearings (brng.lst)
+nb_bins: 10
+lambda_min: 400.0
+lambda_max: 700.0
+
+# --- Ground reflectance weights (ASTER spectral library files in Lights/) ---
+reflectance:
+  asphalt: 0.20
+  concrete: 0.15
+  grass: 0.45
+  snow: 0.20
+
+# --- Atmospheric & aerosol optical properties ---
+air_pressure: 101.3                        # Ground level pressure [kPa]
+aerosol_profile: U                         # Aerosol profile. 'CC','CA','CP','U','D'.'MC','MP','ART','ANT','Manual'. See aerosol_guide.txt
+aerosol_optical_depth: 0.15                # AOD at 500 nm
+angstrom_coefficient: 1.3                  # Angstrom exponent
+aerosol_height: 2000.0                     # Aerosol scale height [m]
+
+layer_type: CC                             # Aerosol profile. 'CC','CA','CP','U','D'.'MC','MP','MT','ART','ANT','Manual'. See aerosol_guide.txt
+layer_aod: 0.0                             # Layer AOD at 500 nm
+layer_alpha: 1.3                           # Layer Angstrom coefficient
+layer_height: 1000.0                       # Layer scale height [m]
+
+# --- Scattering & reflection settings ---
+max_scattering: 2                          # 0=no scattering, 1=1st order, 2=up to 2nd, 3=up to 3rd
+reflection_radius: 10.0                    # Max radius for ground reflection [m]
+
+# --- Observer & viewing geometry ---
+observer_elevation: 2.0                    # Observer height above ground [m]
+elevation_angle: [15.0, 30.0, 60.0, 90.0]  # Viewing elevation [deg] (-90 to 90)
+azimuth_angle: [0.0, 90.0, 180.0, 270.0]   # Viewing azimuth [deg] (0=North, 90=East)
+direct_fov: 1.0                            # Direct field of view [deg]
+
+# --- Cloud layer parameters ---
+# 0=clear, 1=Thin Cirrus, 2=Thick Cirrus, 3=Altostratus, 4=Stratocumulus/Stratus, 5=Cumulus
+cloud_model: 0
+cloud_base: 1200.0                         # Cloud base altitude [m]
+cloud_top: 2200.0                          # Cloud top altitude [m]
+cloud_fraction: 100.0                      # Cloud cover fraction [0 - 100 %]
