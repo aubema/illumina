@@ -177,6 +177,12 @@ program illumina
    real*8 sigma_cld, r_blur, dist2_blur, w_blur, w_sum, cf_blur, lu_orig
    integer rad_pix, ii, jj, i_min_b, i_max_b, j_min_b, j_max_b
    real*8 tau_c_blur, dz_eff_blur, tau_eff_blur
+   logical down_above_cld, hit_cloudtop
+   real*8 t_frac_ct, rx_ct, ry_ct   
+   integer x_ct, y_ct
+   real*8 dfov_eff, d_ground_est, min_half_fov
+   integer x_g_est, y_g_est
+ 
    verbose=1
    diamobj=1.D0
    rad2deg=180.D0/pi
@@ -225,6 +231,8 @@ program illumina
    endif
    read(1,*)
    close(1)
+
+   
    if (angvis.gt.90.D0) then
       print*,'Error: elevation angle larger than 90 deg'
       stop
@@ -254,8 +262,15 @@ program illumina
       print*,'Maximum radius for reflection = ',reflsiz
    endif
    if (verbose.ge.1) then
-      print*,'500nm AOD=',taua,'500nm angstrom coeff.=',alpha
+      print*,'First aerosol layer: 500nm AOD=',taua,'500nm angstrom coeff.=',alpha,'Scale height=',haer
+      print*,'Second aerosol layer: 500nm AOD=',layaod,'500nm angstrom coeff.=',layalp,'Scale height=',hlay
+      if (cloudt.eq.0) then
+         print*,'Clear sky conditions.'
+      else
+         print*,'Cloudy sky: cloud type=',cloudt,'Base:',cloudbase,'m  Top:',cloudtop,'m  Cloud fraction:',cloudfrac
+      endif
    endif
+   
    taua=taua*(lambda/500.D0)**(-1.D0*alpha)
    layaod=layaod*(lambda/500.D0)**(-1.D0*layalp)
 
@@ -457,6 +472,8 @@ program illumina
       stop
    endif
    z_obs = z_o + altsol(x_obs, y_obs)
+   
+   if (verbose.ge.1) print*,'Observer altitude=',z_obs
    if ((cloudt .ge. 1) .and. (cloudt .le. 5) .and. (cloudfrac .gt. 0.D0)) then
 
       cf_blur = max(0.D0, min(1.D0, cloudfrac / 100.D0))
@@ -737,8 +754,33 @@ program illumina
    irdirect=0.D0
    irrdirect=0.D0
 
+   call horizon(x_obs,y_obs,z_obs,dx,dy,altsol,angaz1,zhoriz,dhmax)
+   dfov_eff = dfov
+   if (iz .lt. 0.D0) then
+      ! Estimer la distance au point d'impact au sol pour garantir un cone couvrant >= 3 pixels
+      d_ground_est = max(dx, (z_obs - altsol(x_obs, y_obs)) / dabs(iz))
+      x_g_est = max(1, min(nbx, idnint((rx_obs + ix * d_ground_est) / dx)))
+      y_g_est = max(1, min(nby, idnint((ry_obs + iy * d_ground_est) / dy)))
+      d_ground_est = max(dx, (z_obs - altsol(x_g_est, y_g_est)) / dabs(iz))
+      min_half_fov = 1.5D0 * datan2(dx, d_ground_est)
+      if (dfov_eff .lt. min_half_fov) then
+         dfov_eff = min_half_fov
+         if (verbose .ge. 1) print*, 'Adjusted effective full DFOV for downward sight [deg]:', 2.D0 * dfov_eff * rad2deg
+      endif
+   elseif ((dhmax .gt. 0.D0) .and. (angze1 - zhoriz .ge. 0.00001D0)) then
+      ! La visee montante intercepte le relief a la distance horizontale dhmax
+      d_ground_est = max(dx, dhmax / max(0.05D0, dcos(angvi1)))
+      min_half_fov = 1.5D0 * datan2(dx, d_ground_est)
+      if (dfov_eff .lt. min_half_fov) then
+         dfov_eff = min_half_fov
+         if (verbose .ge. 1) print*, 'Adjusted effective full DFOV for terrain interception [deg]:', 2.D0 * dfov_eff * rad2deg
+      endif
+   endif
+
+
    if (verbose.ge.1) print*,' Calculating obtrusive light...'
    do isrc=1,nsrc_act
+
       x_s=src_x(isrc)
       y_s=src_y(isrc)
       stype=src_stype(isrc)
@@ -761,9 +803,9 @@ program illumina
             call transmitm(zenith,z_obs,z_s,ddir_obs,transm,tranam,tabs)
             call transmita(zenith,z_obs,z_s,ddir_obs,haer,transa,tranaa)
             call transmita(zenith,z_obs,z_s,ddir_obs,hlay,transl,tranal)
-            if (dang.lt.dfov) then
+            if (dang.lt.dfov_eff) then
                direct=direct+lamplu(x_s,y_s,stype)*transa*transm*transl*(t_dir_obs*P_dir)*omega*(1.D0-ff1)*(1.D0-ff2)*hh/ &
-               (pi*dfov*dfov)
+               (pi*dfov_eff*dfov_eff)
             endif
             irdirect=irdirect+lamplu(x_s,y_s,stype)*transa*transm*transl*p_eff_obs*omega*(1.D0-ff1)*(1.D0-ff2)*hh
          endif
@@ -794,14 +836,15 @@ program illumina
             call transmitm(zenith,z_obs,z_sr,ddir_obs,transm,tranam,tabs)
             call transmita(zenith,z_obs,z_sr,ddir_obs,haer,transa,tranaa)
             call transmita(zenith,z_obs,z_sr,ddir_obs,hlay,transl,tranal)
-            if (dang.lt.dfov) then
-               rdirect=rdirect+irefl1*t_dir_obs*omega*transa*transm*transl*hh*(1.D0-ff1)*(1.D0-ff2)/(pi*dfov*dfov)
+            if (dang.lt.dfov_eff) then
+               rdirect=rdirect+irefl1*t_dir_obs*omega*transa*transm*transl*hh*(1.D0-ff1)*(1.D0-ff2)/(pi*dfov_eff*dfov_eff)
             endif
             irrdirect=irrdirect+irefl1*(t_dir_obs+t_diff_obs)*omega*transa*transm*transl*hh*(1.D0-ff1)*(1.D0-ff2)
          endif
 
       endif
    enddo
+   if (verbose.ge.1) print*,' Obtrusive light calculations completed.'
    radius_2=7000.D0
    radius_3=7000.D0
    size_0=3000.D0
@@ -827,12 +870,19 @@ program illumina
          print*,'The observer is inside the cloud! Abort computing.',z_obs,cloudbase,cloudtop
          stop
       endif
-      if ((z_obs.gt.cloudtop).and.(angvis.le.0.D0)) then
-         print*,'Observer above clouds currently requires angvis > 0 deg.'
+      down_above_cld = (cloudt .ne. 0) .and. (z_obs .gt. cloudtop) .and. (iz .lt. 0.D0)
+      hit_cloudtop   = .false.
+      
+      
+      if ((z_obs .gt. cloudtop) .and. (angvis .eq. 0.D0)) then
+         print*,'ERROR: perfectly horizontal sight at angvis = 0 deg is forbidden.'
          stop
       endif
-      call horizon(x_obs,y_obs,z_obs,dx,dy,altsol,angaz1,zhoriz,dhmax)
       rx_c=dble(x_obs)*dx-ix*scal/2.D0
+
+      
+      
+      
       ry_c=dble(y_obs)*dx-iy*scal/2.D0
       z_c=z_obs-iz*scal/2.D0
 
@@ -850,7 +900,7 @@ program illumina
          ry_c=ry_c+iy*(scalo/2.D0+scal/2.D0)
          dh0=dsqrt((rx_c-rx_obs)*(rx_c-rx_obs)+(ry_c-ry_obs)*(ry_c-ry_obs))
 
-         if ((dh0.le.dhmax).or.((dh0.gt.dhmax).and.(angze1-zhoriz.lt.0.00001D0))) then
+         if ((iz .lt. 0.D0) .or. (dh0 .le. dhmax) .or. ((dh0 .gt. dhmax) .and. (angze1 - zhoriz .lt. 0.00001D0))) then
             x_c=idnint(rx_c/dx)
             if (x_c.lt.1) x_c=1
             if (x_c.gt.width) x_c=width
@@ -860,11 +910,36 @@ program illumina
             z_c=z_c+iz*(scalo/2.D0+scal/2.D0)
 
             if (icible.gt.1) then
+               if (down_above_cld .and. (.not. hit_cloudtop) .and. (z_c .le. cloudtop)) then
+                  hit_cloudtop = .true.
+                  ! Position exacte d'intersection de la ligne de visee avec le plan z = cloudtop
+                  t_frac_ct = (z_obs - cloudtop) / dabs(iz)
+                  rx_ct = rx_obs + ix * t_frac_ct
+                  ry_ct = ry_obs + iy * t_frac_ct
+                  x_ct = max(1, min(nbx, idnint(rx_ct / dx)))
+                  y_ct = max(1, min(nby, idnint(ry_ct / dy)))
+                  if (cloudtop .gt. altsol(x_ct, y_ct)) then
+                     call compute_cloudtop_rad(x_ct, y_ct, rx_ct, ry_ct, cloudtop, cloudbase, cloudt, cloudfrac, &
+                     rx_obs, ry_obs, z_obs, nbx, nby, dx, dy, nsrc_act, src_x, src_y, src_stype, src_rx, src_ry, src_z, &
+                     nrefl_act, refl_isrc, refl_x, refl_y, refl_rx, refl_ry, refl_z, refl_irefl, &
+                     lamplu, pvalno, altsol, drefle, ofill, obsH, tranam, tabs, tranaa, haer, tranal, hlay, &
+                     omefov, diamobj, fctcld, src_fctcld)
+                  endif
+               endif
+               if (down_above_cld .and. (z_c .le. cloudtop) .and. (cloudfrac .ge. 100.D0)) exit
+
                if (z_c.gt.altsol(x_c,y_c)) then
                   if ((rx_c.gt.dble(nbx)*dx).or.(rx_c.lt.dx).or.(ry_c.gt.dble(nby)*dy).or.(ry_c.lt.dy)) then
+                     if (iz .lt. 0.D0) exit
                   else
-                     if ((flux_all.ge.flux_total/(2.D0*stoplim)).and.((z_c.lt.cloudbase).or.(z_obs.gt.cloudtop)) &
-                     .and.(z_c.lt.35000.D0)) then
+                     if ((flux_all.ge.flux_total/(2.D0*stoplim)).and. &
+                        ((z_c.lt.cloudbase).or.(z_obs.gt.cloudtop).or.(cloudfrac.le.0.D0)).and. &
+                        (.not.(down_above_cld .and. (cloudfrac.gt.0.D0) .and. (z_c.ge.cloudbase) .and. (z_c.le.cloudtop))).and. &
+                        (.not.(down_above_cld .and. (z_c.lt.cloudbase) .and. (cloudfrac.ge.100.D0))).and. &
+                        (z_c.lt.35000.D0)) then
+
+
+
                         itoclou=0.D0
                         if ((x_c.lt.1).or.(x_c.gt.nbx).or.(y_c.lt.1).or.(y_c.gt.nby)) then
                            print*,'out of bounds',x_c,y_c
@@ -892,10 +967,12 @@ program illumina
                            print*,' Progression along the line of sight :',icible-1
                            print*,' Horizontal dist. line of sight =',idnint(dsqrt((rx_c-rx_obs)**2+(ry_c-ry_obs)**2)),' m'
                            print*,' Vertical dist. line of sight =',idnint(dabs(z_c-z_obs)),' m'
+                           print*,' Altitude line of sight =',idnint(z_c),' m'
                            write(2,*) '============================================='
                            write(2,*) ' Progression along the line of sight :',icible-1
                            write(2,*) ' Horizontal dist. line of sight =',idnint(dsqrt((rx_c-rx_obs)**2+(ry_c-ry_obs)**2)),' m'
                            write(2,*) ' Vertical dist. line of sight =',idnint(dabs(z_c-z_obs)),' m'
+                           write(2,*) ' Altitude line of sight =',idnint(z_c),' m'
                         endif
 
                         ! BOUCLE UNIFIEE : Source directe (rho=0) + Reflexions au sol associees (rho=1)
@@ -1037,6 +1114,10 @@ program illumina
                         call transmita(angzen,z_c,z_obs,distd,hlay,transl,tranal)
 
                         att_obs = ometif * transa * transm * transl
+                        if (down_above_cld .and. (z_c .lt. cloudbase)) then
+                           att_obs = att_obs * max(0.D0, 1.D0 - cloudfrac / 100.D0)
+                        endif
+                       
                         flux_1 = itodif1 * att_obs
                         if (scat_level.gt.1) then
                            flux_2 = itodif2*att_obs
@@ -1071,14 +1152,20 @@ program illumina
                               src_fctcld(isrc) = src_cld(isrc) * att_obs
                            enddo
                         endif
-
                         if (verbose.ge.1) write(*,2003) flux_all/omefov/(pi*(diamobj/2.D0)**2)
                         if (verbose.ge.1) write(*,2004) flux_total/omefov/(pi*(diamobj/2.D0)**2)
                         if (verbose.ge.1) write(2,2003) flux_all/omefov/(pi*(diamobj/2.D0)**2)
                         if (verbose.ge.1) write(2,2004) flux_total/omefov/(pi*(diamobj/2.D0)**2)
-                        if (verbose.ge.1) write(*,2002) flux_total_2/flux_total_1,flux_total_3/flux_total_1
+                        if ((verbose.ge.1).and.(flux_total_1.gt.0.D0)) write(*,2002) flux_total_2/flux_total_1, &
+                        flux_total_3/flux_total_1
+
+                     elseif (down_above_cld .and. (z_c.ge.cloudbase) .and. (z_c.le.cloudtop)) then
+                        scalo=scal
+                        if (scal.le.3000.D0) scal=scal*1.12D0
                      endif
                   endif
+               else
+                  if (iz .lt. 0.D0) exit
                endif
             endif
          endif
@@ -1096,11 +1183,18 @@ program illumina
          y_s = src_y(isrc)
          contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + src_fctcld(isrc) * cloud_factor
       enddo
+   elseif (down_above_cld .and. (cloudfrac .gt. 0.D0)) then
+      do isrc = 1, nsrc_act
+         x_s = src_x(isrc)
+         y_s = src_y(isrc)
+         contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + src_fctcld(isrc)
+      enddo
    else
       fctcld = 0.D0
    endif
 
    print*,'Saving contribution maps...'
+
    pclimg1 = basenm(1:lenbase)//'_contrib_tot.bin'
    call twodout(nbx, nby, pclimg1, contrimap_tot)
 

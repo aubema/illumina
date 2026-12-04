@@ -92,7 +92,7 @@
          ds3_sq = (rx_s - rx_difa)*(rx_s - rx_difa) + (ry_s - ry_difa)*(ry_s - ry_difa) + (z_s - z_difa)*(z_s - z_difa)
 
          if (rho .eq. 0) then
-            if ((ds3_sq .lt. vdss_sq(is3a)) .or. (ds3_sq .lt. 100.D0)) cycle
+            if ((ds3_sq .lt. vdss_sq(is3a)) .or. (ds3_sq .lt. max(100.D0,0.25D0*dx*dx))) cycle
             call blocking(x_s, y_s, z_s, ida, jda, z_difa, dx, dy, nbx, nby, altsol, drefle, ofill, obsH, hh, ff1, ff2)
             block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
             if (block_fac .le. 0.D0) cycle
@@ -111,7 +111,8 @@
             flux_a(is3a) = lamplu(x_s, y_s, stype) * p_eff * omega * transm * transa * transl * block_fac
          else
             ds1_sq = (rx_sr - rx_difa)*(rx_sr - rx_difa) + (ry_sr - ry_difa)*(ry_sr - ry_difa) + (z_sr - z_difa)*(z_sr - z_difa)
-            if ((ds1_sq .lt. vdss_sq(is3a)) .or. (ds1_sq .lt. 100.D0) .or. (ds3_sq .lt. vdss_sq(is3a))) cycle
+            if ((ds1_sq.lt.vdss_sq(is3a)).or.(ds1_sq.lt.max(100.D0,0.25D0*dx*dx)).or.(ds3_sq.lt.vdss_sq(is3a))) cycle
+
             call blocking(x_sr, y_sr, z_sr, ida, jda, z_difa, dx, dy, nbx, nby, altsol, drefle, ofill, obsH, hh, ff1, ff2)
             block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
             if (block_fac .le. 0.D0) cycle
@@ -159,7 +160,7 @@
             if ((ds2_sq .lt. max(vdss_sq(is3a), vdss_sq(is3b))) .or. (ds2_sq .lt. 100.D0) .or. (ds2_sq .gt. 4.9D7)) cycle
 
             ds4_sq = (rx_c - rx_difb)*(rx_c - rx_difb) + (ry_c - ry_difb)*(ry_c - ry_difb) + (z_c - z_difb)*(z_c - z_difb)
-            if ((ds4_sq .lt. vdss_sq(is3b)) .or. (ds4_sq .lt. 100.D0)) cycle
+            if ((ds4_sq .lt. vdss_sq(is3b)) .or. (ds4_sq .lt. max(100.D0,0.25D0*dx*dx))) cycle
 
             idb = vi(is3b)
             jdb = vj(is3b)

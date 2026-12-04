@@ -37,7 +37,7 @@
 
       if (rho.eq.0) then
          dist_sq=(rx_c-rx_s)*(rx_c-rx_s)+(ry_c-ry_s)*(ry_c-ry_s)+(z_c-z_s)*(z_c-z_s)
-         if (dist_sq.lt.100.D0) return
+         if (dist_sq.lt.max(100.D0,0.25D0*dx*dx)) return
 
          call blocking(x_s,y_s,z_s,x_c,y_c,z_c,dx,dy,nbx,nby,altsol,drefle,ofill,obsH,hh,ff1,ff2)
          block_fac=(1.D0-ff1)*(1.D0-ff2)*hh
@@ -79,7 +79,7 @@
          ry_sr=dble(y_sr)*dy
 
          dist_sq=(rx_c-rx_sr)*(rx_c-rx_sr)+(ry_c-ry_sr)*(ry_c-ry_sr)+(z_c-z_sr)*(z_c-z_sr)
-         if (dist_sq.lt.100.D0) return
+         if (dist_sq.lt.max(100.D0,0.25D0*dx*dx)) return
 
          call blocking(x_sr,y_sr,z_sr,x_c,y_c,z_c,dx,dy,nbx,nby,altsol,drefle,ofill,obsH,hh,ff1,ff2)
          block_fac=(1.D0-ff1)*(1.D0-ff2)*hh

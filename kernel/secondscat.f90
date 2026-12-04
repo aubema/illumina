@@ -84,12 +84,12 @@
          if (z_difa - half_siz .le. altsol(ida,jda)) cycle
 
          ds2=(rx_c-rx_difa)*(rx_c-rx_difa)+(ry_c-ry_difa)*(ry_c-ry_difa)+(z_c-z_difa)*(z_c-z_difa)
-         if ((ds2.lt.dss) .or. (ds2.lt.100.D0)) cycle
+         if ((ds2.lt.dss) .or. (ds2.lt.max(100.D0,0.25D0*dx*dx))) cycle
 
          ds3=(rx_s-rx_difa)*(rx_s-rx_difa)+(ry_s-ry_difa)*(ry_s-ry_difa)+(z_s-z_difa)*(z_s-z_difa)
 
          if (rho.eq.0) then
-            if ((ds3.lt.dss) .or. (ds3.lt.100.D0)) cycle
+            if ((ds3.lt.dss) .or. (ds3.lt.max(100.D0,0.25D0*dx*dx))) cycle
 
             call blocking(x_s,y_s,z_s,ida,jda,z_difa,dx,dy,nbx,nby,altsol,drefle,ofill,obsH,hh,ff1,ff2)
             block_fac=(1.D0-ff1)*(1.D0-ff2)*hh
@@ -115,7 +115,7 @@
 
          else
             ds1=(rx_sr-rx_difa)*(rx_sr-rx_difa)+(ry_sr-ry_difa)*(ry_sr-ry_difa)+(z_sr-z_difa)*(z_sr-z_difa)
-            if ((ds1.lt.dss) .or. (ds1.lt.100.D0) .or. (ds3.lt.dss)) cycle
+            if ((ds1.lt.dss) .or. (ds1.lt.max(100.D0,0.25D0*dx*dx)) .or. (ds3.lt.dss)) cycle
 
             call blocking(x_sr,y_sr,z_sr,ida,jda,z_difa,dx,dy,nbx,nby,altsol,drefle,ofill,obsH,hh,ff1,ff2)
             block_fac=(1.D0-ff1)*(1.D0-ff2)*hh
