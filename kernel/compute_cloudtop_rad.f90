@@ -81,22 +81,16 @@
          ry_s  = src_ry(isrc)
          z_s   = src_z(isrc)
 
-         dz_eff = max(1.D0, min(dz_cloud, cloudtop - z_s))
-         tau_eff = tau_c * (dz_eff / dz_cloud)
-         sigma_ct = max(0.5D0 * dx, dz_eff / dsqrt(max(1.D0, 3.D0 * tau_eff * (1.D0 - 0.85D0))))
-         r_max2 = (3.5D0 * sigma_ct)**2
-
-         r_horiz2 = (rx_ct - rx_s)**2 + (ry_ct - ry_s)**2
-         if (r_horiz2 .gt. r_max2) cycle
+         ! Note: lamplu is already spatially blurred at cloud top in illumina.f90 when z_obs > cloudtop
+         if ((x_s .ne. x_ct) .or. (y_s .ne. y_ct)) cycle
 
          call blocking(x_s, y_s, z_s, x_ct, y_ct, cloudtop, dx, dy, nbx, nby, altsol, drefle, ofill, obsH, hh, ff1, ff2)
          block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
          if (block_fac .le. 0.D0) cycle
 
-         dist2 = r_horiz2 + (cloudtop - z_s)**2
-         distd = dsqrt(dist2)
+         dist2 = (cloudtop - z_s)**2
+         distd = max(1.D0, dsqrt(dist2))
          call anglezenithal(rx_s, ry_s, z_s, rx_ct, ry_ct, cloudtop, zenith)
-         cos_z = max(0.05D0, dabs(dcos(zenith)))
 
          call transmitm(zenith, z_s, cloudtop, distd, transm, tranam, tabs)
          call transmita(zenith, z_s, cloudtop, distd, haer, transa, tranaa)
@@ -104,21 +98,19 @@
 
          anglez = idnint(rad2deg * zenith) + 1
          p_dir = pvalno(anglez, stype)
+
          call cloudtrans(z_s, cloudtop, zenith, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
          t_cld_scat = t_dir + t_diff
          if (t_cld_scat .le. 0.D0) cycle
 
-         arg_exp = -0.5D0 * r_horiz2 / (sigma_ct * sigma_ct)
-         if (arg_exp .lt. -50.D0) cycle
-         gauss_norm = 1.D0 / (2.D0 * pi * sigma_ct * sigma_ct)
-         w_gauss = gauss_norm * dexp(arg_exp)
-
-         ! Upward flux density [W/m^2/nm] emerging from cloud top at (rx_ct, ry_ct)
-         fl_contrib = lamplu(x_s, y_s, stype) * (2.D0 * pi * p_dir) * transm * transa * transl * block_fac * &
-                      t_cld_scat * w_gauss * cf
+         ! Upward flux density [W/m^2/nm] at pixel (x_ct, y_ct) of area dx * dy
+         fl_contrib = (lamplu(x_s, y_s, stype) / (dx * dy)) * (2.D0 * pi * p_dir) * transm * transa * transl * &
+                      block_fac * t_cld_scat * cf
 
          ! Lambertian cloud-top radiance = fl_contrib / pi
          src_fctcld(isrc) = src_fctcld(isrc) + (fl_contrib / pi) * scale_flux
+
+
 
 
       enddo

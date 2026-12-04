@@ -483,9 +483,12 @@ program illumina
             do j = 1, nby
                do i = 1, nbx
                   lu_orig = lamplu(i, j, stype)
+
+
                   if (lu_orig .gt. 0.D0) then
                      z_s = altsol(i, j) + lampal(i, j)
-                     if ((z_s .ge. cloudbase) .and. (z_s .le. cloudtop)) then
+                     if (((z_obs .lt. cloudbase) .and. (z_s .ge. cloudbase) .and. (z_s .le. cloudtop)) .or. &
+                         ((z_obs .gt. cloudtop) .and. (z_s .le. cloudtop))) then
                      ! values coherent with tau_cloud values and g=0.85 from Shapiro 1982
                         select case (cloudt)
                            case (1)
@@ -504,10 +507,14 @@ program illumina
                         if (z_obs .lt. cloudbase) then
                            dz_eff_blur = z_s - cloudbase
                         else
-                           dz_eff_blur = cloudtop - z_s
+                           dz_eff_blur = min(cloudtop - cloudbase, cloudtop - z_s)
                         endif
                         tau_eff_blur = tau_c_blur * (dz_eff_blur / max(1.D0, cloudtop - cloudbase))
                         sigma_cld = dz_eff_blur / dsqrt(max(1.D0, 3.D0 * tau_eff_blur * (1.D0 - 0.85D0)))
+
+                        
+                        
+                        
                         if (sigma_cld .gt. 0.5D0 * dx) then
                            r_blur  = 2.5D0 * sigma_cld
                            rad_pix = min(25, idnint(r_blur / dx))
