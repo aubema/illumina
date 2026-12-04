@@ -104,7 +104,6 @@
 
          anglez = idnint(rad2deg * zenith) + 1
          p_dir = pvalno(anglez, stype)
-
          call cloudtrans(z_s, cloudtop, zenith, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
          t_cld_scat = t_dir + t_diff
          if (t_cld_scat .le. 0.D0) cycle
@@ -115,11 +114,13 @@
          w_gauss = gauss_norm * dexp(arg_exp)
 
          ! Upward flux density [W/m^2/nm] emerging from cloud top at (rx_ct, ry_ct)
-         fl_contrib = lamplu(x_s, y_s, stype) * p_dir * (cos_z / dist2) * transm * transa * transl * block_fac * &
-                      t_cld_scat * w_gauss * (dx * dy) * cf
+         fl_contrib = lamplu(x_s, y_s, stype) * (2.D0 * pi * p_dir) * transm * transa * transl * block_fac * &
+                      t_cld_scat * w_gauss * cf
 
          ! Lambertian cloud-top radiance = fl_contrib / pi
          src_fctcld(isrc) = src_fctcld(isrc) + (fl_contrib / pi) * scale_flux
+
+
       enddo
 
       ! --- 2. Ground reflections below the cloud layer ---
@@ -161,10 +162,12 @@
          gauss_norm = 1.D0 / (2.D0 * pi * sigma_ct * sigma_ct)
          w_gauss = gauss_norm * dexp(arg_exp)
 
-         fl_contrib = refl_irefl(irefl_idx) * (cos_z / dist2) * transm * transa * transl * block_fac * &
-                      t_cld_scat * w_gauss * (dx * dy) * cf
+         ! Upward flux density [W/m^2/nm] from Lambertian ground pixel (refl_irefl * pi * dx * dy)
+         fl_contrib = refl_irefl(irefl_idx) * pi * (dx * dy) * transm * transa * transl * block_fac * &
+                      t_cld_scat * w_gauss * cf
 
          src_fctcld(isrc) = src_fctcld(isrc) + (fl_contrib / pi) * scale_flux
+
       enddo
 
       fctcld = sum(src_fctcld)
