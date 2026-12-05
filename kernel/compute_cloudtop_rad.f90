@@ -124,14 +124,15 @@
             call transmitm(zenith, z_s, cloudtop, distd, transm, tranam, tabs)
             call transmita(zenith, z_s, cloudtop, distd, haer, transa, tranaa)
             call transmita(zenith, z_s, cloudtop, distd, hlay, transl, tranal)
-
             anglez = idnint(rad2deg * zenith) + 1
             p_dir = pvalno(anglez, stype)
-            call cloudreflectance(zenith, cloudt, rcloud)
+            call cloudreflectance(pi - zenith, cloudt, rcloud)
 
             fl_contrib = lamplu(x_s, y_s, stype) * p_dir * (cos_z / dist2) * transm * transa * transl * &
                          block_fac * rcloud * cf
             src_fctcld(isrc) = src_fctcld(isrc) + (fl_contrib / pi) * scale_flux
+
+
          endif
       enddo
 
@@ -190,15 +191,16 @@
             distd = dsqrt(dist2)
             call anglezenithal(rx_sr, ry_sr, z_sr, rx_ct, ry_ct, cloudtop, zenith)
             cos_z = max(0.05D0, dabs(dcos(zenith)))
-
             call transmitm(zenith, z_sr, cloudtop, distd, transm, tranam, tabs)
             call transmita(zenith, z_sr, cloudtop, distd, haer, transa, tranaa)
             call transmita(zenith, z_sr, cloudtop, distd, hlay, transl, tranal)
-            call cloudreflectance(zenith, cloudt, rcloud)
+            call cloudreflectance(pi - zenith, cloudt, rcloud)
 
             fl_contrib = refl_irefl(irefl_idx) * (dx * dy) * (cos_z / dist2) * transm * transa * transl * &
                          block_fac * rcloud * cf
             src_fctcld(isrc) = src_fctcld(isrc) + (fl_contrib / pi) * scale_flux
+
+
          endif
       enddo
 

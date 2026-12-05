@@ -47,7 +47,8 @@
       frac_path = (z_high - z_low) / dz_cloud
       tau_eff   = tau_c * frac_path
 
-      call cloudreflectance(zenith, cloudt, rcloud)
+      call cloudreflectance(dacos(min(1.D0, dabs(dcos(zenith)))), cloudt, rcloud)
+
       rcloud = max(0.D0, min(0.99D0, rcloud))
       t_tot_full = 1.D0 - rcloud
 

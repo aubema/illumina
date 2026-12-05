@@ -722,6 +722,7 @@ program illumina
                   P_indir = P_indir / nbang
                   call cloudtrans(z_s, z_sr, angzen, cloudt, cloudbase, cloudtop, cloudfrac, t_dir_obs, t_diff_obs)
                   flrefl = lamplu(x_s, y_s, stype) * P_indir * (t_dir_obs + t_diff_obs) * omeg2 * transm * transa * transl
+
                   irefl_val = flrefl * srefl / pi
 
                   if (irefl_val .gt. 0.D0) then
