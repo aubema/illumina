@@ -56,6 +56,8 @@
          if (z_difa .gt. 35000.D0) cycle
          if ((z_obs .lt. cloudbase) .and. (z_difa .gt. cloudbase)) cycle
          if ((z_obs .gt. cloudtop) .and. (z_difa .ge. cloudbase) .and. (z_difa .le. cloudtop)) cycle
+         if ((z_obs .gt. cloudtop) .and. (cloudfrac .ge. 100.D0) .and. (z_difa .lt. cloudbase)) cycle
+
 
          ida = idnint(rx_difa / dx)
          jda = idnint(ry_difa / dy)

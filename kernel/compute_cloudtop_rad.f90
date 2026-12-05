@@ -33,7 +33,7 @@
       real*8 tau_c, dz_cloud, dz_eff, tau_eff, sigma_ct, r_max2, r_horiz2
       real*8 gauss_norm, w_gauss, cf, rad2deg, arg_exp
       real*8 dist2, distd, zenith, cos_z, transm, transa, transl
-      real*8 hh, ff1, ff2, block_fac, p_dir, t_dir, t_diff, t_cld_scat
+      real*8 hh, ff1, ff2, block_fac, p_dir, t_dir, t_diff, t_cld_scat, rcloud
       real*8 fl_contrib, dist_obs_ct, zen_obs, att_obs_ct, scale_flux
 
       fctcld = 0.D0
@@ -72,7 +72,7 @@
       ! Conversion factor from Lambertian radiance [W/sr/m^2/nm] to ILLUMINA flux units
       scale_flux = omefov * pi * (diamobj / 2.D0)**2 * att_obs_ct
 
-      ! --- 1. Direct lamps below or inside the cloud layer ---
+      ! --- 1. Direct lamps below, inside, or above the cloud layer ---
       do isrc = 1, nsrc_act
          x_s   = src_x(isrc)
          y_s   = src_y(isrc)
@@ -81,41 +81,61 @@
          ry_s  = src_ry(isrc)
          z_s   = src_z(isrc)
 
-         ! Note: lamplu is already spatially blurred at cloud top in illumina.f90 when z_obs > cloudtop
-         if ((x_s .ne. x_ct) .or. (y_s .ne. y_ct)) cycle
+         if (z_s .le. cloudtop) then
+            ! Source below or inside cloud: lamplu is already spatially blurred at cloud top in illumina.f90
+            if ((x_s .ne. x_ct) .or. (y_s .ne. y_ct)) cycle
 
-         call blocking(x_s, y_s, z_s, x_ct, y_ct, cloudtop, dx, dy, nbx, nby, altsol, drefle, ofill, obsH, hh, ff1, ff2)
-         block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
-         if (block_fac .le. 0.D0) cycle
+            call blocking(x_s, y_s, z_s, x_ct, y_ct, cloudtop, dx, dy, nbx, nby, altsol, drefle, ofill, obsH, hh, ff1, ff2)
+            block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
+            if (block_fac .le. 0.D0) cycle
 
-         dist2 = (cloudtop - z_s)**2
-         distd = max(1.D0, dsqrt(dist2))
-         call anglezenithal(rx_s, ry_s, z_s, rx_ct, ry_ct, cloudtop, zenith)
+            dist2 = (cloudtop - z_s)**2
+            distd = max(1.D0, dsqrt(dist2))
+            call anglezenithal(rx_s, ry_s, z_s, rx_ct, ry_ct, cloudtop, zenith)
 
-         call transmitm(zenith, z_s, cloudtop, distd, transm, tranam, tabs)
-         call transmita(zenith, z_s, cloudtop, distd, haer, transa, tranaa)
-         call transmita(zenith, z_s, cloudtop, distd, hlay, transl, tranal)
+            call transmitm(zenith, z_s, cloudtop, distd, transm, tranam, tabs)
+            call transmita(zenith, z_s, cloudtop, distd, haer, transa, tranaa)
+            call transmita(zenith, z_s, cloudtop, distd, hlay, transl, tranal)
 
-         anglez = idnint(rad2deg * zenith) + 1
-         p_dir = pvalno(anglez, stype)
+            anglez = idnint(rad2deg * zenith) + 1
+            p_dir = pvalno(anglez, stype)
 
-         call cloudtrans(z_s, cloudtop, zenith, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
-         t_cld_scat = t_dir + t_diff
-         if (t_cld_scat .le. 0.D0) cycle
+            call cloudtrans(z_s, cloudtop, zenith, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
+            t_cld_scat = t_dir + t_diff
+            if (t_cld_scat .le. 0.D0) cycle
 
-         ! Upward flux density [W/m^2/nm] at pixel (x_ct, y_ct) of area dx * dy
-         fl_contrib = (lamplu(x_s, y_s, stype) / (dx * dy)) * (2.D0 * pi * p_dir) * transm * transa * transl * &
-                      block_fac * t_cld_scat * cf
+            fl_contrib = (lamplu(x_s, y_s, stype) / (dx * dy)) * (2.D0 * pi * p_dir) * transm * transa * transl * &
+                         block_fac * t_cld_scat * cf
+            src_fctcld(isrc) = src_fctcld(isrc) + (fl_contrib / pi) * scale_flux
+         else
+            ! Source strictly above cloud top (z_s > cloudtop): downward illumination reflected off cloud top
+            r_horiz2 = (rx_ct - rx_s)**2 + (ry_ct - ry_s)**2
+            dist2 = r_horiz2 + (z_s - cloudtop)**2
+            if (dist2 .lt. max(100.D0, 0.25D0 * dx * dx)) cycle
 
-         ! Lambertian cloud-top radiance = fl_contrib / pi
-         src_fctcld(isrc) = src_fctcld(isrc) + (fl_contrib / pi) * scale_flux
+            call blocking(x_s, y_s, z_s, x_ct, y_ct, cloudtop, dx, dy, nbx, nby, altsol, drefle, ofill, obsH, hh, ff1, ff2)
+            block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
+            if (block_fac .le. 0.D0) cycle
 
+            distd = dsqrt(dist2)
+            call anglezenithal(rx_s, ry_s, z_s, rx_ct, ry_ct, cloudtop, zenith)
+            cos_z = max(0.05D0, dabs(dcos(zenith)))
 
+            call transmitm(zenith, z_s, cloudtop, distd, transm, tranam, tabs)
+            call transmita(zenith, z_s, cloudtop, distd, haer, transa, tranaa)
+            call transmita(zenith, z_s, cloudtop, distd, hlay, transl, tranal)
 
+            anglez = idnint(rad2deg * zenith) + 1
+            p_dir = pvalno(anglez, stype)
+            call cloudreflectance(zenith, cloudt, rcloud)
 
+            fl_contrib = lamplu(x_s, y_s, stype) * p_dir * (cos_z / dist2) * transm * transa * transl * &
+                         block_fac * rcloud * cf
+            src_fctcld(isrc) = src_fctcld(isrc) + (fl_contrib / pi) * scale_flux
+         endif
       enddo
 
-      ! --- 2. Ground reflections below the cloud layer ---
+      ! --- 2. Ground reflections below or above the cloud layer ---
       do irefl_idx = 1, nrefl_act
          isrc = refl_isrc(irefl_idx)
          x_sr = refl_x(irefl_idx)
@@ -124,43 +144,65 @@
          ry_sr = refl_ry(irefl_idx)
          z_sr = refl_z(irefl_idx)
 
-         dz_eff = max(1.D0, min(dz_cloud, cloudtop - z_sr))
-         tau_eff = tau_c * (dz_eff / dz_cloud)
-         sigma_ct = max(0.5D0 * dx, dz_eff / dsqrt(max(1.D0, 3.D0 * tau_eff * (1.D0 - 0.85D0))))
-         r_max2 = (3.5D0 * sigma_ct)**2
+         if (z_sr .le. cloudtop) then
+            dz_eff = max(1.D0, min(dz_cloud, cloudtop - z_sr))
+            tau_eff = tau_c * (dz_eff / dz_cloud)
+            sigma_ct = max(0.5D0 * dx, dz_eff / dsqrt(max(1.D0, 3.D0 * tau_eff * (1.D0 - 0.85D0))))
+            r_max2 = (3.5D0 * sigma_ct)**2
 
-         r_horiz2 = (rx_ct - rx_sr)**2 + (ry_ct - ry_sr)**2
-         if (r_horiz2 .gt. r_max2) cycle
+            r_horiz2 = (rx_ct - rx_sr)**2 + (ry_ct - ry_sr)**2
+            if (r_horiz2 .gt. r_max2) cycle
 
-         call blocking(x_sr, y_sr, z_sr, x_ct, y_ct, cloudtop, dx, dy, nbx, nby, altsol, drefle, ofill, obsH, hh, ff1, ff2)
-         block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
-         if (block_fac .le. 0.D0) cycle
+            call blocking(x_sr, y_sr, z_sr, x_ct, y_ct, cloudtop, dx, dy, nbx, nby, altsol, drefle, ofill, obsH, hh, ff1, ff2)
+            block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
+            if (block_fac .le. 0.D0) cycle
 
-         dist2 = r_horiz2 + (cloudtop - z_sr)**2
-         distd = dsqrt(dist2)
-         call anglezenithal(rx_sr, ry_sr, z_sr, rx_ct, ry_ct, cloudtop, zenith)
-         cos_z = max(0.05D0, dabs(dcos(zenith)))
+            dist2 = r_horiz2 + (cloudtop - z_sr)**2
+            distd = dsqrt(dist2)
+            call anglezenithal(rx_sr, ry_sr, z_sr, rx_ct, ry_ct, cloudtop, zenith)
 
-         call transmitm(zenith, z_sr, cloudtop, distd, transm, tranam, tabs)
-         call transmita(zenith, z_sr, cloudtop, distd, haer, transa, tranaa)
-         call transmita(zenith, z_sr, cloudtop, distd, hlay, transl, tranal)
+            call transmitm(zenith, z_sr, cloudtop, distd, transm, tranam, tabs)
+            call transmita(zenith, z_sr, cloudtop, distd, haer, transa, tranaa)
+            call transmita(zenith, z_sr, cloudtop, distd, hlay, transl, tranal)
 
-         call cloudtrans(z_sr, cloudtop, zenith, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
-         t_cld_scat = t_dir + t_diff
-         if (t_cld_scat .le. 0.D0) cycle
+            call cloudtrans(z_sr, cloudtop, zenith, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
+            t_cld_scat = t_dir + t_diff
+            if (t_cld_scat .le. 0.D0) cycle
 
-         arg_exp = -0.5D0 * r_horiz2 / (sigma_ct * sigma_ct)
-         if (arg_exp .lt. -50.D0) cycle
-         gauss_norm = 1.D0 / (2.D0 * pi * sigma_ct * sigma_ct)
-         w_gauss = gauss_norm * dexp(arg_exp)
+            arg_exp = -0.5D0 * r_horiz2 / (sigma_ct * sigma_ct)
+            if (arg_exp .lt. -50.D0) cycle
+            gauss_norm = 1.D0 / (2.D0 * pi * sigma_ct * sigma_ct)
+            w_gauss = gauss_norm * dexp(arg_exp)
 
-         ! Upward flux density [W/m^2/nm] from Lambertian ground pixel (refl_irefl * pi * dx * dy)
-         fl_contrib = refl_irefl(irefl_idx) * pi * (dx * dy) * transm * transa * transl * block_fac * &
-                      t_cld_scat * w_gauss * cf
+            fl_contrib = refl_irefl(irefl_idx) * pi * (dx * dy) * transm * transa * transl * block_fac * &
+                         t_cld_scat * w_gauss * cf
+            src_fctcld(isrc) = src_fctcld(isrc) + (fl_contrib / pi) * scale_flux
+         else
+            ! Ground pixel above cloud top (z_sr > cloudtop) reflecting onto cloud top
+            r_horiz2 = (rx_ct - rx_sr)**2 + (ry_ct - ry_sr)**2
+            dist2 = r_horiz2 + (z_sr - cloudtop)**2
+            if (dist2 .lt. max(100.D0, 0.25D0 * dx * dx)) cycle
 
-         src_fctcld(isrc) = src_fctcld(isrc) + (fl_contrib / pi) * scale_flux
+            call blocking(x_sr, y_sr, z_sr, x_ct, y_ct, cloudtop, dx, dy, nbx, nby, altsol, drefle, ofill, obsH, hh, ff1, ff2)
+            block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
+            if (block_fac .le. 0.D0) cycle
 
+            distd = dsqrt(dist2)
+            call anglezenithal(rx_sr, ry_sr, z_sr, rx_ct, ry_ct, cloudtop, zenith)
+            cos_z = max(0.05D0, dabs(dcos(zenith)))
+
+            call transmitm(zenith, z_sr, cloudtop, distd, transm, tranam, tabs)
+            call transmita(zenith, z_sr, cloudtop, distd, haer, transa, tranaa)
+            call transmita(zenith, z_sr, cloudtop, distd, hlay, transl, tranal)
+            call cloudreflectance(zenith, cloudt, rcloud)
+
+            fl_contrib = refl_irefl(irefl_idx) * (dx * dy) * (cos_z / dist2) * transm * transa * transl * &
+                         block_fac * rcloud * cf
+            src_fctcld(isrc) = src_fctcld(isrc) + (fl_contrib / pi) * scale_flux
+         endif
       enddo
+
+
 
       fctcld = sum(src_fctcld)
       return

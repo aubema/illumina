@@ -556,14 +556,14 @@ program illumina
          do j = 1, nby
             do i = 1, nbx
                if (lamplu(i,j,stype) .gt. 0.D0) then
-                  if (cloudtop .gt. (altsol(i,j) + lampal(i,j))) then
-                     nsrc_act = nsrc_act + 1
-                  endif
+                  nsrc_act = nsrc_act + 1
                endif
             enddo
          enddo
       endif
    enddo
+
+
    if (verbose .ge. 1) print*, 'Number of active sources:', nsrc_act
 
    allocate(src_x(max(1, nsrc_act)))
@@ -588,21 +588,21 @@ program illumina
             do i = 1, nbx
                if (lamplu(i,j,stype) .gt. 0.D0) then
                   z_s = altsol(i,j) + lampal(i,j)
-                  if (cloudtop .gt. z_s) then
-                     isrc = isrc + 1
-                     src_x(isrc) = i
-                     src_y(isrc) = j
-                     src_stype(isrc) = stype
-                     src_rx(isrc) = dble(i) * dx
-                     src_ry(isrc) = dble(j) * dy
-                     src_z(isrc) = z_s
-                     src_lu(isrc) = lamplu(i,j,stype)
-                  endif
+                  isrc = isrc + 1
+                  src_x(isrc) = i
+                  src_y(isrc) = j
+                  src_stype(isrc) = stype
+                  src_rx(isrc) = dble(i) * dx
+                  src_ry(isrc) = dble(j) * dy
+                  src_z(isrc) = z_s
+                  src_lu(isrc) = lamplu(i,j,stype)
                endif
             enddo
          enddo
       endif
    enddo
+
+
 
    nrefl_act = 0
    do isrc = 1, nsrc_act
