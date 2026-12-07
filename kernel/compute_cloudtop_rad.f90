@@ -5,7 +5,7 @@
 ! above the clouds (z_obs > cloudtop, angvis < 0 deg).
 !=======================================================================
       subroutine compute_cloudtop_rad(x_ct, y_ct, rx_ct, ry_ct, cloudtop, cloudbase, cloudt, cloudfrac, &
-           rx_obs, ry_obs, z_obs, nbx, nby, dx, dy, nsrc_act, src_x, src_y, src_stype, src_rx, src_ry, src_z, &
+           rx_obs, ry_obs, z_obs, nbx, nby, dx, dy, nsrc_act, src_x, src_y, src_stype, src_rx, src_ry, src_z, src_lu_orig, &
            nrefl_act, refl_isrc, refl_x, refl_y, refl_rx, refl_ry, refl_z, refl_irefl, &
            lamplu, pvalno, altsol, drefle, ofill, obsH, tranam, tabs, tranaa, haer, tranal, hlay, &
            fl_cloud_exit, omefov, diamobj, fctcld, src_fctcld)
@@ -20,7 +20,8 @@
       integer refl_isrc(max(1, nrefl_act)), refl_x(max(1, nrefl_act)), refl_y(max(1, nrefl_act))
 
       real*8 rx_ct, ry_ct, cloudtop, cloudbase, cloudfrac, rx_obs, ry_obs, z_obs, dx, dy
-      real*8 src_rx(max(1, nsrc_act)), src_ry(max(1, nsrc_act)), src_z(max(1, nsrc_act))
+      real*8 src_rx(max(1, nsrc_act)), src_ry(max(1, nsrc_act)), src_z(max(1, nsrc_act)), src_lu_orig(max(1, nsrc_act))
+
       real*8 refl_rx(max(1, nrefl_act)), refl_ry(max(1, nrefl_act)), refl_z(max(1, nrefl_act))
       real*8 refl_irefl(max(1, nrefl_act))
       real*8 lamplu(width, width, nzon), pvalno(181, nzon)
@@ -67,7 +68,7 @@
          do isrc = 1, nsrc_act
             if ((src_z(isrc) .le. cloudtop) .and. (src_stype(isrc) .gt. 0)) then
                r_horiz2 = (rx_ct - src_rx(isrc))**2 + (ry_ct - src_ry(isrc))**2
-               tot_lu_sub = tot_lu_sub + lamplu(src_x(isrc), src_y(isrc), src_stype(isrc)) / &
+               tot_lu_sub = tot_lu_sub + src_lu_orig(isrc) / &
                             max(dx * dy, r_horiz2 + (cloudtop - src_z(isrc))**2)
             endif
          enddo
@@ -75,13 +76,14 @@
             do isrc = 1, nsrc_act
                if ((src_z(isrc) .le. cloudtop) .and. (src_stype(isrc) .gt. 0)) then
                   r_horiz2 = (rx_ct - src_rx(isrc))**2 + (ry_ct - src_ry(isrc))**2
-                  w_sub = (lamplu(src_x(isrc), src_y(isrc), src_stype(isrc)) / &
+                  w_sub = (src_lu_orig(isrc) / &
                            max(dx * dy, r_horiz2 + (cloudtop - src_z(isrc))**2)) / tot_lu_sub
                   src_fctcld(isrc) = src_fctcld(isrc) + fctcld_trans * w_sub
                endif
             enddo
          endif
       endif
+
 
 
       ! --- 2. Direct lamps strictly ABOVE cloud top (z_s > cloudtop) reflected off cloud top ---

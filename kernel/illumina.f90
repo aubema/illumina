@@ -162,7 +162,7 @@ program illumina
    real*8 dho
    integer nsrc_act, isrc
    integer, allocatable :: src_x(:), src_y(:), src_stype(:)
-   real*8, allocatable :: src_rx(:), src_ry(:), src_z(:), src_lu(:)
+   real*8, allocatable :: src_rx(:), src_ry(:), src_z(:), src_lu(:), src_lu_orig(:)
    integer nrefl_act, irefl_idx
    integer, allocatable :: refl_isrc(:), refl_x(:), refl_y(:)
    real*8, allocatable :: refl_rx(:), refl_ry(:), refl_z(:), refl_irefl(:)
@@ -176,6 +176,7 @@ program illumina
    real*8 t_dir_obs, t_diff_obs, p_eff_obs
    real*8 cf_blur
    real*8 fl_cloud_exit(width, width), src_cloud_exit(width, width), z_exit_cld
+   integer nsrc_lamp, n_cld_pix
    logical down_above_cld, hit_cloudtop
    real*8 t_frac_ct, rx_ct, ry_ct   
    integer x_ct, y_ct
@@ -475,75 +476,43 @@ program illumina
    if (verbose.ge.1) print*,'Observer altitude=',z_obs
    
    
-   
-   
-   
    fl_cloud_exit(1:nbx, 1:nby)  = 0.D0
    src_cloud_exit(1:nbx, 1:nby) = 0.D0
-   if ((cloudt .ge. 1) .and. (cloudt .le. 5) .and. (cloudfrac .gt. 0.D0)) then
-      call cloud_layer_transfer(z_obs, cloudt, cloudbase, cloudtop, cloudfrac, &
-           nbx, nby, dx, dy, ntype, totlu, lamplu, lampal, pvalno, altsol, &
-           drefle, ofill, obsH, tranam, tabs, tranaa, haer, tranal, hlay, &
-           fl_cloud_exit, src_cloud_exit)
 
-      ! Pondérer les sources originales situées dans ou de l'autre côté du nuage par (1 - cf)
-      ! (la fraction traversant le nuage est désormais portée par fl_cloud_exit)
-      cf_blur = max(0.D0, min(1.D0, cloudfrac / 100.D0))
-      do stype = 1, ntype
-         if (totlu(stype) .ne. 0.D0) then
-            do j = 1, nby
-               do i = 1, nbx
-                  if (lamplu(i, j, stype) .gt. 0.D0) then
-                     z_s = altsol(i, j) + lampal(i, j)
-                     if (((z_obs .lt. cloudbase) .and. (z_s .ge. cloudbase)) .or. &
-                         ((z_obs .gt. cloudtop) .and. (z_s .le. cloudtop))) then
-                        lamplu(i, j, stype) = (1.D0 - cf_blur) * lamplu(i, j, stype)
-                     endif
-                  endif
-               enddo
-            enddo
-         endif
-      enddo
-   endif
-
-   
-   nsrc_act = 0
+   nsrc_lamp = 0
    do stype = 1, ntype
       if (totlu(stype) .ne. 0.D0) then
          do j = 1, nby
             do i = 1, nbx
                if (lamplu(i,j,stype) .gt. 0.D0) then
-                  nsrc_act = nsrc_act + 1
+                  nsrc_lamp = nsrc_lamp + 1
                endif
             enddo
          enddo
       endif
    enddo
-   if ((cloudt .ge. 1) .and. (cloudt .le. 5) .and. (cloudfrac .gt. 0.D0)) then
-      do j = 1, nby
-         do i = 1, nbx
-            if (fl_cloud_exit(i, j) .gt. 0.D0) nsrc_act = nsrc_act + 1
-         enddo
-      enddo
-   endif
+   nsrc_act = nsrc_lamp
 
-   if (verbose .ge. 1) print*, 'Number of active sources:', nsrc_act
-
-
-   allocate(src_x(max(1, nsrc_act)))
-   allocate(src_y(max(1, nsrc_act)))
-   allocate(src_stype(max(1, nsrc_act)))
-   allocate(src_rx(max(1, nsrc_act)))
-   allocate(src_ry(max(1, nsrc_act)))
-   allocate(src_z(max(1, nsrc_act)))
-   allocate(src_lu(max(1, nsrc_act)))
+   ! Reserver la place maximale pour les lampes + eventuels pixels de sortie nuageuse (nbx*nby)
+   allocate(src_x(max(1, nsrc_lamp + nbx * nby)))
+   allocate(src_y(max(1, nsrc_lamp + nbx * nby)))
+   allocate(src_stype(max(1, nsrc_lamp + nbx * nby)))
+   allocate(src_rx(max(1, nsrc_lamp + nbx * nby)))
+   allocate(src_ry(max(1, nsrc_lamp + nbx * nby)))
+   allocate(src_z(max(1, nsrc_lamp + nbx * nby)))
+   allocate(src_lu(max(1, nsrc_lamp + nbx * nby)))
+   allocate(src_lu_orig(max(1, nsrc_lamp + nbx * nby)))
    contrimap_tot = 0.D0
-   allocate(src_c1(max(1, nsrc_act)))
-   allocate(src_c2(max(1, nsrc_act)))
-   allocate(src_c3(max(1, nsrc_act)))
-   allocate(src_cld(max(1, nsrc_act)))
-   allocate(src_fctcld(max(1, nsrc_act)))
+   allocate(src_c1(max(1, nsrc_lamp + nbx * nby)))
+   allocate(src_c2(max(1, nsrc_lamp + nbx * nby)))
+   allocate(src_c3(max(1, nsrc_lamp + nbx * nby)))
+   allocate(src_cld(max(1, nsrc_lamp + nbx * nby)))
+   allocate(src_fctcld(max(1, nsrc_lamp + nbx * nby)))
+   allocate(src_refl_start(max(1, nsrc_lamp + nbx * nby)))
+   allocate(src_refl_end(max(1, nsrc_lamp + nbx * nby)))
    src_fctcld = 0.D0
+   src_refl_start = 1
+   src_refl_end = 0
 
    isrc = 0
    do stype = 1, ntype
@@ -560,32 +529,16 @@ program illumina
                   src_ry(isrc) = dble(j) * dy
                   src_z(isrc) = z_s
                   src_lu(isrc) = lamplu(i,j,stype)
+                  src_lu_orig(isrc) = lamplu(i,j,stype)
                endif
             enddo
          enddo
       endif
    enddo
-   if ((cloudt .ge. 1) .and. (cloudt .le. 5) .and. (cloudfrac .gt. 0.D0)) then
-      if (z_obs .gt. cloudtop) then
-         z_exit_cld = cloudtop
-      else
-         z_exit_cld = cloudbase
-      endif
-      do j = 1, nby
-         do i = 1, nbx
-            if (fl_cloud_exit(i, j) .gt. 0.D0) then
-               isrc = isrc + 1
-               src_x(isrc)     = i
-               src_y(isrc)     = j
-               src_stype(isrc) = 0
-               src_rx(isrc)    = dble(i) * dx
-               src_ry(isrc)    = dble(j) * dy
-               src_z(isrc)     = z_exit_cld
-               src_lu(isrc)    = fl_cloud_exit(i, j)
-            endif
-         enddo
-      enddo
-   endif
+   
+   
+   
+
 
 
 
@@ -627,10 +580,9 @@ program illumina
    allocate(refl_ry(max(1, nrefl_act)))
    allocate(refl_z(max(1, nrefl_act)))
    allocate(refl_irefl(max(1, nrefl_act)))
-   allocate(src_refl_start(max(1, nsrc_act)))
-   allocate(src_refl_end(max(1, nsrc_act)))
    src_refl_start = 1
    src_refl_end = 0
+
 
    irefl_idx = 0
    do isrc = 1, nsrc_act
@@ -735,6 +687,62 @@ program illumina
    enddo
    nrefl_act = irefl_idx
    if (verbose .ge. 1) print*, 'Valid non-zero ground reflections:', nrefl_act
+
+   if ((cloudt .ge. 1) .and. (cloudt .le. 5) .and. (cloudfrac .gt. 0.D0)) then
+      call cloud_layer_transfer(z_obs, cloudt, cloudbase, cloudtop, cloudfrac, &
+           nbx, nby, dx, dy, ntype, totlu, lamplu, lampal, pvalno, altsol, &
+           drefle, ofill, obsH, tranam, tabs, tranaa, haer, tranal, hlay, &
+           nrefl_act, refl_x, refl_y, refl_rx, refl_ry, refl_z, refl_irefl, &
+           fl_cloud_exit, src_cloud_exit)
+
+      ! Ponderer les sources et reflexions au sol situees dans ou de l'autre cote du nuage par (1 - cf)
+      cf_blur = max(0.D0, min(1.D0, cloudfrac / 100.D0))
+      do isrc = 1, nsrc_lamp
+         z_s = src_z(isrc)
+         if (((z_obs .lt. cloudbase) .and. (z_s .ge. cloudbase)) .or. &
+             ((z_obs .gt. cloudtop) .and. (z_s .le. cloudtop))) then
+            src_lu(isrc) = (1.D0 - cf_blur) * src_lu(isrc)
+            lamplu(src_x(isrc), src_y(isrc), src_stype(isrc)) = src_lu(isrc)
+         endif
+      enddo
+      do irefl_idx = 1, nrefl_act
+         z_sr = refl_z(irefl_idx)
+         if (((z_obs .lt. cloudbase) .and. (z_sr .ge. cloudbase)) .or. &
+             ((z_obs .gt. cloudtop) .and. (z_sr .le. cloudtop))) then
+            refl_irefl(irefl_idx) = (1.D0 - cf_blur) * refl_irefl(irefl_idx)
+         endif
+      enddo
+
+      ! Ajouter les pixels actifs de fl_cloud_exit comme sources secondaires lambertiennes (stype = 0)
+      if (z_obs .gt. cloudtop) then
+         z_exit_cld = cloudtop
+      else
+         z_exit_cld = cloudbase
+      endif
+      isrc = nsrc_lamp
+      n_cld_pix = 0
+      do j = 1, nby
+         do i = 1, nbx
+            if (fl_cloud_exit(i, j) .gt. 0.D0) then
+               isrc = isrc + 1
+               n_cld_pix = n_cld_pix + 1
+               src_x(isrc)          = i
+               src_y(isrc)          = j
+               src_stype(isrc)      = 0
+               src_rx(isrc)         = dble(i) * dx
+               src_ry(isrc)         = dble(j) * dy
+               src_z(isrc)          = z_exit_cld
+               src_lu(isrc)         = fl_cloud_exit(i, j)
+               src_lu_orig(isrc) = 0.D0
+               src_refl_start(isrc) = 1
+               src_refl_end(isrc)   = 0
+            endif
+         enddo
+      enddo
+      nsrc_act = nsrc_lamp + n_cld_pix
+   endif
+   if (verbose .ge. 1) print*, 'Total active sources (lamps + cloud exit cells):', nsrc_act
+
    omefov=0.00000001D0
    z_obs=z_o+altsol(x_obs,y_obs)
    rx_obs=dble(x_obs)*dx
@@ -784,7 +792,6 @@ program illumina
       x_s=src_x(isrc)
       y_s=src_y(isrc)
       stype=src_stype(isrc)
-      if ((stype .eq. 0) .and. (z_obs .gt. cloudtop) .and. (iz .lt. 0.D0)) cycle
       rx_s=src_rx(isrc)
       ry_s=src_ry(isrc)
       z_s=src_z(isrc)
@@ -928,8 +935,8 @@ program illumina
                   y_ct = max(1, min(nby, idnint(ry_ct / dy)))
                   if (cloudtop .gt. altsol(x_ct, y_ct)) then
                      call compute_cloudtop_rad(x_ct, y_ct, rx_ct, ry_ct, cloudtop, cloudbase, cloudt, cloudfrac, &
-                     rx_obs, ry_obs, z_obs, nbx, nby, dx, dy, nsrc_act, src_x, src_y, src_stype, src_rx, src_ry, src_z, &
-                     nrefl_act, refl_isrc, refl_x, refl_y, refl_rx, refl_ry, refl_z, refl_irefl, &
+                     rx_obs, ry_obs, z_obs, nbx, nby, dx, dy, nsrc_act, src_x, src_y, src_stype, src_rx, src_ry, src_z,  &
+                     src_lu_orig,nrefl_act, refl_isrc, refl_x, refl_y, refl_rx, refl_ry, refl_z, refl_irefl, &
                      lamplu, pvalno, altsol, drefle, ofill, obsH, tranam, tabs, tranaa, haer, tranal, hlay, &
                      fl_cloud_exit, omefov, diamobj, fctcld, src_fctcld)
 
@@ -1252,7 +1259,7 @@ program illumina
 2003 format('Added diffuse radiance =',E9.2E2)
 2004 format('Accumulated diffuse radiance =',E9.2E2)
 
-   if (allocated(src_x)) deallocate(src_x, src_y, src_stype, src_rx, src_ry, src_z, src_lu)
+   if (allocated(src_x)) deallocate(src_x, src_y, src_stype, src_rx, src_ry, src_z, src_lu, src_lu_orig)
    if (allocated(src_c1)) deallocate(src_c1, src_c2, src_c3, src_cld, src_fctcld)
    if (allocated(refl_isrc)) deallocate(refl_isrc, refl_x, refl_y, refl_rx, refl_ry, refl_z, refl_irefl)
    if (allocated(src_refl_start)) deallocate(src_refl_start, src_refl_end)
