@@ -108,6 +108,7 @@
             call transmitm(zenith, z_s, z_difa, distd, transm, tranam, tabs)
             call transmita(zenith, z_s, z_difa, distd, haer, transa, tranaa)
             call transmita(zenith, z_s, z_difa, distd, hlay, transl, tranal)
+
             omega = 1.D0 / ds3_sq
             if (stype .eq. 0) then
                p_eff = dabs(dcos(zenith)) / pi
@@ -116,9 +117,14 @@
                anglez = idnint(rad2deg * zenith) + 1
                P_dif = pvalno(anglez, stype)
                call cloudtrans(z_s, z_difa, zenith, cloudt, cloudbase, cloudtop, cloudfrac, t_dir, t_diff)
+               if (((z_obs .lt. cloudbase) .and. (z_s .ge. cloudbase)) .or. &
+                   ((z_obs .gt. cloudtop) .and. (z_s .le. cloudtop))) then
+                  t_diff = 0.D0
+               endif
                p_eff = t_dir * P_dif + t_diff * (dabs(dcos(zenith)) / pi)
                flux_a(is3a) = lamplu(x_s, y_s, stype) * p_eff * omega * transm * transa * transl * block_fac
             endif
+
 
 
          else
@@ -136,8 +142,13 @@
             call transmita(zenith, z_sr, z_difa, distd, hlay, transl, tranal)
 
             call cloudtrans(z_sr, z_difa, zenith, cloudt, cloudbase, cloudtop, cloudfrac, t_dir, t_diff)
+            if (((z_obs .lt. cloudbase) .and. (z_sr .ge. cloudbase)) .or. &
+                ((z_obs .gt. cloudtop) .and. (z_sr .le. cloudtop))) then
+               t_diff = 0.D0
+            endif
             omega = 1.D0 / ds1_sq
             flux_a(is3a) = irefl * (t_dir + t_diff) * omega * transm * transa * transl * block_fac
+
          endif
       enddo
       if (rho .eq. 0) then

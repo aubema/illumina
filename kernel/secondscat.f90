@@ -118,9 +118,14 @@
                P_dif=pvalno(anglez,stype)
 
                call cloudtrans(z_s,z_difa,zenith,cloudt,cloudbase,cloudtop,cloudfrac,t_dir,t_diff)
+               if (((z_obs .lt. cloudbase) .and. (z_s .ge. cloudbase)) .or. &
+                   ((z_obs .gt. cloudtop) .and. (z_s .le. cloudtop))) then
+                  t_diff = 0.D0
+               endif
                p_eff=t_dir*P_dif+t_diff*(dabs(dcos(zenith))/pi)
                flux=lamplu(x_s,y_s,stype)*p_eff*omega*transm*transa*transl*block_fac
             endif
+
 
 
             call angle3points(rx_s,ry_s,z_s,rx_difa,ry_difa,z_difa,rx_c,ry_c,z_c,angdif)
@@ -142,8 +147,13 @@
             call transmita(zenith,z_sr,z_difa,distd,hlay,transl,tranal)
 
             call cloudtrans(z_sr,z_difa,zenith,cloudt,cloudbase,cloudtop,cloudfrac,t_dir,t_diff)
+            if (((z_obs .lt. cloudbase) .and. (z_sr .ge. cloudbase)) .or. &
+                ((z_obs .gt. cloudtop) .and. (z_sr .le. cloudtop))) then
+               t_diff = 0.D0
+            endif
             omega=1.D0/ds1
             flux=irefl*(t_dir+t_diff)*omega*transm*transa*transl*block_fac
+
 
             call angle3points(rx_sr,ry_sr,z_sr,rx_difa,ry_difa,z_difa,rx_c,ry_c,z_c,angdif)
             call diffusion(angdif,tranam,tranaa,tranal,un,secdif,secdil,fdifan,fdifl,haer,hlay,pdif,z_difa)

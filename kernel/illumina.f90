@@ -687,7 +687,6 @@ program illumina
    enddo
    nrefl_act = irefl_idx
    if (verbose .ge. 1) print*, 'Valid non-zero ground reflections:', nrefl_act
-
    if ((cloudt .ge. 1) .and. (cloudt .le. 5) .and. (cloudfrac .gt. 0.D0)) then
       call cloud_layer_transfer(z_obs, cloudt, cloudbase, cloudtop, cloudfrac, &
            nbx, nby, dx, dy, ntype, totlu, lamplu, lampal, pvalno, altsol, &
@@ -695,25 +694,8 @@ program illumina
            nrefl_act, refl_x, refl_y, refl_rx, refl_ry, refl_z, refl_irefl, &
            fl_cloud_exit, src_cloud_exit)
 
-      ! Ponderer les sources et reflexions au sol situees dans ou de l'autre cote du nuage par (1 - cf)
-      cf_blur = max(0.D0, min(1.D0, cloudfrac / 100.D0))
-      do isrc = 1, nsrc_lamp
-         z_s = src_z(isrc)
-         if (((z_obs .lt. cloudbase) .and. (z_s .ge. cloudbase)) .or. &
-             ((z_obs .gt. cloudtop) .and. (z_s .le. cloudtop))) then
-            src_lu(isrc) = (1.D0 - cf_blur) * src_lu(isrc)
-            lamplu(src_x(isrc), src_y(isrc), src_stype(isrc)) = src_lu(isrc)
-         endif
-      enddo
-      do irefl_idx = 1, nrefl_act
-         z_sr = refl_z(irefl_idx)
-         if (((z_obs .lt. cloudbase) .and. (z_sr .ge. cloudbase)) .or. &
-             ((z_obs .gt. cloudtop) .and. (z_sr .le. cloudtop))) then
-            refl_irefl(irefl_idx) = (1.D0 - cf_blur) * refl_irefl(irefl_idx)
-         endif
-      enddo
-
       ! Ajouter les pixels actifs de fl_cloud_exit comme sources secondaires lambertiennes (stype = 0)
+
       if (z_obs .gt. cloudtop) then
          z_exit_cld = cloudtop
       else
@@ -801,6 +783,7 @@ program illumina
          call blocking(x_s,y_s,z_s,x_obs,y_obs,z_obs,dx,dy,nbx,nby,altsol,drefle,ofill,obsH,hh,ff1,ff2)
          call angle3points(rx_s,ry_s,z_s,rx_obs,ry_obs,z_obs,rx,ry,rz,dang)
          dang=pi-dang
+         
          if (stype .eq. 0) then
             P_dir = dabs(dcos(zenith)) / pi
             t_dir_obs  = 1.D0
@@ -809,6 +792,10 @@ program illumina
             anglez = idnint(rad2deg*zenith)+1
             P_dir  = pvalno(anglez,stype)
             call cloudtrans(z_s,z_obs,zenith,cloudt,cloudbase,cloudtop,cloudfrac,t_dir_obs,t_diff_obs)
+            if (((z_obs .lt. cloudbase) .and. (z_s .ge. cloudbase)) .or. &
+                ((z_obs .gt. cloudtop) .and. (z_s .le. cloudtop))) then
+               t_diff_obs = 0.D0
+            endif
          endif
          p_eff_obs=t_dir_obs*P_dir+t_diff_obs*(dabs(dcos(zenith))/pi)
          if ((dcos(dang).gt.0.D0).and.(dang.lt.pi/2.D0)) then
@@ -845,7 +832,13 @@ program illumina
          call angle3points(rx_sr,ry_sr,z_sr,rx_obs,ry_obs,z_obs,rx,ry,rz,dang)
          dang=pi-dang
          call cloudtrans(z_sr,z_obs,zenith,cloudt,cloudbase,cloudtop,cloudfrac,t_dir_obs,t_diff_obs)
+         if (((z_obs .lt. cloudbase) .and. (z_sr .ge. cloudbase)) .or. &
+             ((z_obs .gt. cloudtop) .and. (z_sr .le. cloudtop))) then
+            t_diff_obs = 0.D0
+         endif
          if ((dcos(dang).gt.0.D0).and.(dang.lt.pi/2.D0)) then
+         
+
             ddir_obs=dsqrt((rx_obs-rx_sr)*(rx_obs-rx_sr)+(ry_obs-ry_sr)*(ry_obs-ry_sr)+(z_obs-z_sr)*(z_obs-z_sr))
             omega=dabs(dcos(dang))/(ddir_obs*ddir_obs)
             call transmitm(zenith,z_obs,z_sr,ddir_obs,transm,tranam,tabs)
@@ -879,9 +872,23 @@ program illumina
       flux_total=0.D0
       itoclou=0.D0
       fctcld=0.D0
-      scal=19.D0
+      down_above_cld = (cloudt .ne. 0) .and. (z_obs .gt. cloudtop) .and. (iz .lt. 0.D0)
+      if (iz .lt. 0.D0) then
+         ! Distance totale jusqu'au sommet du nuage (si cf=100%) ou jusqu'au relief
+         if (down_above_cld .and. (cloudfrac .ge. 100.D0)) then
+            d_ground_est = max(50.D0, (z_obs - cloudtop) / dabs(iz))
+         else
+            d_ground_est = max(50.D0, (z_obs - altsol(x_obs, y_obs)) / dabs(iz))
+         endif
+         ! Somme geometrique exacte pour atteindre ~50 m au sol/nuage en ~32-38 pas
+         scal = max(50.D0, min(3000.D0, d_ground_est * (1.D0 - 1.D0 / 1.12D0) + 50.D0))
+      else
+         ! Visee montante : pas fin pres de l'observateur, croissant en altitude
+         scal = 19.D0
+      endif
       scalo=scal
       if ((z_obs.ge.cloudbase).and.(z_obs.le.cloudtop)) then
+
          print*,'The observer is inside the cloud! Abort computing.',z_obs,cloudbase,cloudtop
          stop
       endif
@@ -1148,7 +1155,11 @@ program illumina
                         endif
 
                         scalo=scal
-                        if (scal.le.3000.D0) scal=scal*1.12D0
+                        if (iz .lt. 0.D0) then
+                           if (scal .gt. 50.D0) scal = max(50.D0, scal / 1.12D0)
+                        else
+                           if (scal .le. 3000.D0) scal = scal * 1.12D0
+                        endif
 
                         flux_all = flux_1 + flux_2 + flux_3
                         flux_total_1 = flux_total_1 + flux_1
@@ -1178,8 +1189,14 @@ program illumina
 
                      elseif (down_above_cld .and. (z_c.ge.cloudbase) .and. (z_c.le.cloudtop)) then
                         scalo=scal
-                        if (scal.le.3000.D0) scal=scal*1.12D0
+                        if (iz .lt. 0.D0) then
+                           if (scal .gt. 50.D0) scal = max(50.D0, scal / 1.12D0)
+                        else
+                           if (scal .le. 3000.D0) scal = scal * 1.12D0
+                        endif
                      endif
+
+
                   endif
                else
                   if (iz .lt. 0.D0) exit

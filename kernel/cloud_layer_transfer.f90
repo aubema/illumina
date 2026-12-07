@@ -137,15 +137,15 @@
                      anglez = idnint(rad2deg * zenith) + 1
                      p_dir  = pvalno(anglez, stype)
 
-                     ! Transmittance through full cloud thickness [z_entry -> z_exit]
+                     ! Diffuse transmittance through full cloud thickness [z_entry -> z_exit]
                      call cloudtrans(z_entry, z_exit, zenith, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
-                     t_cld_tot = t_dir + t_diff
-                     if (t_cld_tot .le. 0.D0) cycle
+                     if (t_diff .le. 0.D0) cycle
 
-                     ! Radiant flux [W/nm] transmitted through cloud pixel (ib, jb) of area dx*dy
+                     ! Diffuse radiant flux [W/nm] transmitted through cloud pixel (ib, jb) of area dx*dy
                      fl_entry_pix = lu_orig * p_dir * (cos_z / dist2) * (dx * dy) * &
-                                    transm * transa * transl * block_fac * t_cld_tot
+                                    transm * transa * transl * block_fac * t_diff
                      fl_entry_grid(ib, jb) = fl_entry_grid(ib, jb) + fl_entry_pix
+
                   enddo
                enddo
             enddo
@@ -201,13 +201,13 @@
                call transmita(zenith, z_sr, z_entry, distd, hlay, transl, tranal)
 
                call cloudtrans(z_entry, z_exit, zenith, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
-               t_cld_tot = t_dir + t_diff
-               if (t_cld_tot .le. 0.D0) cycle
+               if (t_diff .le. 0.D0) cycle
 
-               ! Lambertian ground pixel flux = irefl_val * pi * (dx*dy), with P(zenith) = cos_z / pi
+               ! Diffuse Lambertian ground pixel flux transmitted through cloud
                fl_entry_pix = irefl_val * (dx * dy) * cos_z * (cos_z / dist2) * (dx * dy) * &
-                              transm * transa * transl * block_fac * t_cld_tot
+                              transm * transa * transl * block_fac * t_diff
                fl_entry_grid(ib, jb) = fl_entry_grid(ib, jb) + fl_entry_pix
+
             enddo
          enddo
       enddo
@@ -257,6 +257,8 @@
                if (lu_orig .le. 0.D0) cycle
                z_s = altsol(i, j) + lampal(i, j)
                if ((z_s .ge. cloudbase) .and. (z_s .le. cloudtop)) then
+
+                  sigma_cld    = dz_eff_blur / dsqrt(max(1.D0, 3.D0 * tau_eff_blur * (1.D0 - 0.85D0)))
                   if (z_obs .lt. cloudbase) then
                      dz_eff_blur = max(1.D0, z_s - cloudbase)
                      call cloudtrans(z_s, cloudbase, pi, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
@@ -264,10 +266,7 @@
                      dz_eff_blur = max(1.D0, cloudtop - z_s)
                      call cloudtrans(z_s, cloudtop, 0.D0, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
                   endif
-                  t_cld_tot    = t_dir + t_diff
-                  tau_eff_blur = tau_c_blur * (dz_eff_blur / dz_cloud)
-                  sigma_cld    = dz_eff_blur / dsqrt(max(1.D0, 3.D0 * tau_eff_blur * (1.D0 - 0.85D0)))
-
+                  t_cld_tot    = t_diff
                   if (sigma_cld .gt. 0.5D0 * dx) then
                      r_blur  = 2.5D0 * sigma_cld
                      rad_pix = min(35, idnint(r_blur / dx))

@@ -58,9 +58,14 @@
             P_dif=pvalno(anglez,stype)
 
             call cloudtrans(z_s,z_c,zenith,cloudt,cloudbase,cloudtop,cloudfrac,t_dir,t_diff)
+            if (((z_obs .lt. cloudbase) .and. (z_s .ge. cloudbase)) .or. &
+                ((z_obs .gt. cloudtop) .and. (z_s .le. cloudtop))) then
+               t_diff = 0.D0
+            endif
             p_eff=t_dir*P_dif+t_diff*(dabs(dcos(zenith))/pi)
             flux=lamplu(x_s,y_s,stype)*p_eff*omega*transm*transa*transl*block_fac
          endif
+
 
 
          call angle3points(rx_s,ry_s,z_s,rx_c,ry_c,z_c,rx_obs,ry_obs,z_obs,angdif)
@@ -98,6 +103,10 @@
          call transmita(zenith,z_sr,z_c,distd,hlay,transl,tranal)
 
          call cloudtrans(z_sr,z_c,zenith,cloudt,cloudbase,cloudtop,cloudfrac,t_dir,t_diff)
+         if (((z_obs .lt. cloudbase) .and. (z_sr .ge. cloudbase)) .or. &
+             ((z_obs .gt. cloudtop) .and. (z_sr .le. cloudtop))) then
+            t_diff = 0.D0
+         endif
          omega=1.D0/dist_sq
          flux=irefl*(t_dir+t_diff)*omega*transm*transa*transl*block_fac
 
