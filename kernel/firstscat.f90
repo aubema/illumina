@@ -3,7 +3,7 @@
 !-----------------------------------------------------------------------
       subroutine firstscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz,lamplu,ofill,srefl,drefle, &
       reflsiz,obsH,altsol,inclix,incliy,pvalno,stype,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan,fdifl,haer,hlay, &
-      dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac,omefov,scal,portio,idif,icloud,irefl_in)
+      dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac,omefov,scal,portio,idif,icloud,irefl_in,fl_cloud_exit)
       implicit none
       integer width,nzon
       real*8 pi                                                 
@@ -21,7 +21,7 @@
       real*8 idif,flux,pdif,icloud,irefl,irefl_in
       real*8 omega,hh,ff1,ff2,dist_sq,block_fac,rad2deg
       real*8 t_dir,t_diff,p_eff
-
+      real*8 fl_cloud_exit(width, width)
       un=1.D0
       rad2deg=180.D0/pi
 
@@ -50,12 +50,18 @@
          call transmita(zenith,z_s,z_c,distd,hlay,transl,tranal)
 
          omega=1.D0/dist_sq
-         anglez=idnint(rad2deg*zenith)+1
-         P_dif=pvalno(anglez,stype)
+         if (stype.eq.0) then
+            p_eff=dabs(dcos(zenith))/pi
+            flux=fl_cloud_exit(x_s,y_s)*p_eff*omega*transm*transa*transl*block_fac
+         else
+            anglez=idnint(rad2deg*zenith)+1
+            P_dif=pvalno(anglez,stype)
 
-         call cloudtrans(z_s,z_c,zenith,cloudt,cloudbase,cloudtop,cloudfrac,t_dir,t_diff)
-         p_eff=t_dir*P_dif+t_diff*(dabs(dcos(zenith))/pi)
-         flux=lamplu(x_s,y_s,stype)*p_eff*omega*transm*transa*transl*block_fac
+            call cloudtrans(z_s,z_c,zenith,cloudt,cloudbase,cloudtop,cloudfrac,t_dir,t_diff)
+            p_eff=t_dir*P_dif+t_diff*(dabs(dcos(zenith))/pi)
+            flux=lamplu(x_s,y_s,stype)*p_eff*omega*transm*transa*transl*block_fac
+         endif
+
 
          call angle3points(rx_s,ry_s,z_s,rx_c,ry_c,z_c,rx_obs,ry_obs,z_obs,angdif)
          call diffusion(angdif,tranam,tranaa,tranal,un,secdif,secdil,fdifan,fdifl,haer,hlay,pdif,z_c)

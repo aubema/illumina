@@ -1,9 +1,14 @@
 !-----------------------------------------------------------------------
 ! Routine secondscat (Adaptive Grid + Precomputed irefl_in + cloudtrans)
 !-----------------------------------------------------------------------
+
+!-----------------------------------------------------------------------
+! Routine secondscat (Adaptive Grid + Precomputed irefl_in + cloudtrans)
+!-----------------------------------------------------------------------
       subroutine secondscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz,lamplu,ofill,srefl,drefle, &
       reflsiz,obsH,altsol,inclix,incliy,pvalno,stype,zondifa,siz,ndif,tranam,tabs,tranaa,tranal,secdif,secdil, &
-      fdifan,fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac,omefov,scal,portio,idift,icloud,irefl_in)
+      fdifan,fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac,omefov,scal,portio,idift,icloud,irefl_in,&
+      fl_cloud_exit)
       implicit none
       integer width,nzon
       real*8 pi                                                 
@@ -21,7 +26,8 @@
       real*8 iz,rcloud,doc2,omefov,azcl1,azcl2
       real*8 rx_obs,ry_obs,z_obs,zenith
       real*8 idift,idif,flux,pdif
-      real*8 icloud,irefl,irefl_in
+      real*8 icloud,irefl,irefl_in,fl_cloud_exit(width,width)
+
       real*8 omega,hh,ff1,ff2,distd,transm,tabs,transa
       real*8 transl,P_dif,srefl,scal,portio,siz 
       real*8 tranam,tranaa,tranal,secdif,secdil
@@ -104,12 +110,18 @@
             call transmita(zenith,z_s,z_difa,distd,hlay,transl,tranal)
 
             omega=1.D0/ds3
-            anglez=idnint(rad2deg*zenith)+1
-            P_dif=pvalno(anglez,stype)
+            if (stype.eq.0) then
+               p_eff=dabs(dcos(zenith))/pi
+               flux=fl_cloud_exit(x_s,y_s)*p_eff*omega*transm*transa*transl*block_fac
+            else
+               anglez=idnint(rad2deg*zenith)+1
+               P_dif=pvalno(anglez,stype)
 
-            call cloudtrans(z_s,z_difa,zenith,cloudt,cloudbase,cloudtop,cloudfrac,t_dir,t_diff)
-            p_eff=t_dir*P_dif+t_diff*(dabs(dcos(zenith))/pi)
-            flux=lamplu(x_s,y_s,stype)*p_eff*omega*transm*transa*transl*block_fac
+               call cloudtrans(z_s,z_difa,zenith,cloudt,cloudbase,cloudtop,cloudfrac,t_dir,t_diff)
+               p_eff=t_dir*P_dif+t_diff*(dabs(dcos(zenith))/pi)
+               flux=lamplu(x_s,y_s,stype)*p_eff*omega*transm*transa*transl*block_fac
+            endif
+
 
             call angle3points(rx_s,ry_s,z_s,rx_difa,ry_difa,z_difa,rx_c,ry_c,z_c,angdif)
             call diffusion(angdif,tranam,tranaa,tranal,un,secdif,secdil,fdifan,fdifl,haer,hlay,pdif,z_difa)

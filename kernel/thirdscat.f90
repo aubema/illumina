@@ -1,9 +1,13 @@
 !-----------------------------------------------------------------------
 ! Routine thirdscat (Adaptive Grid + Precomputed irefl_in + cloudtrans)
 !-----------------------------------------------------------------------
+!-----------------------------------------------------------------------
+! Routine thirdscat (Adaptive Grid + Precomputed irefl_in + cloudtrans)
+!-----------------------------------------------------------------------
       subroutine thirdscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz,lamplu,ofill,srefl,drefle, &
       reflsiz,obsH,altsol,inclix,incliy,pvalno,stype,zondif,siz,ndif,tranam,tabs,tranaa,tranal,secdif,secdil, &
-      fdifan,fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac,omefov,scal,portio,idift,icloud,irefl_in)
+      fdifan,fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac,omefov,scal,portio,idift,icloud,irefl_in, &
+      fl_cloud_exit)
       implicit none
       integer width,nzon,max_vox
       real*8 pi                                                 
@@ -17,7 +21,7 @@
       real*8 un,pdif,omega,hh,ff1,ff2,zenith,flux,rx_difa,ry_difa,rx_difb,ry_difb,z_difa,z_difb
       real*8 idif,idift,rx_sr,ry_sr,rx_s,ry_s,rx_c,ry_c,distd,transm,tabs,transa
       real*8 transl,P_dif,angdif,inclix(width,width),incliy(width,width),reflsiz
-      real*8 irefl,irefl_in,iz,rcloud,doc2,omefov,azcl1,azcl2
+      real*8 irefl,irefl_in,fl_cloud_exit(width,width),iz,rcloud,doc2,omefov,azcl1,azcl2
       real*8 rx_obs,ry_obs,z_obs,srefl,scal,portio
       real*8 rad2deg,t_dir,t_diff,p_eff
       real*8 ds1_sq,ds2_sq,ds3_sq,ds4_sq
@@ -104,13 +108,19 @@
             call transmitm(zenith, z_s, z_difa, distd, transm, tranam, tabs)
             call transmita(zenith, z_s, z_difa, distd, haer, transa, tranaa)
             call transmita(zenith, z_s, z_difa, distd, hlay, transl, tranal)
-
             omega = 1.D0 / ds3_sq
-            anglez = idnint(rad2deg * zenith) + 1
-            P_dif = pvalno(anglez, stype)
-            call cloudtrans(z_s, z_difa, zenith, cloudt, cloudbase, cloudtop, cloudfrac, t_dir, t_diff)
-            p_eff = t_dir * P_dif + t_diff * (dabs(dcos(zenith)) / pi)
-            flux_a(is3a) = lamplu(x_s, y_s, stype) * p_eff * omega * transm * transa * transl * block_fac
+            if (stype .eq. 0) then
+               p_eff = dabs(dcos(zenith)) / pi
+               flux_a(is3a) = fl_cloud_exit(x_s, y_s) * p_eff * omega * transm * transa * transl * block_fac
+            else
+               anglez = idnint(rad2deg * zenith) + 1
+               P_dif = pvalno(anglez, stype)
+               call cloudtrans(z_s, z_difa, zenith, cloudt, cloudbase, cloudtop, cloudfrac, t_dir, t_diff)
+               p_eff = t_dir * P_dif + t_diff * (dabs(dcos(zenith)) / pi)
+               flux_a(is3a) = lamplu(x_s, y_s, stype) * p_eff * omega * transm * transa * transl * block_fac
+            endif
+
+
          else
             ds1_sq = (rx_sr - rx_difa)*(rx_sr - rx_difa) + (ry_sr - ry_difa)*(ry_sr - ry_difa) + (z_sr - z_difa)*(z_sr - z_difa)
             if ((ds1_sq.lt.vdss_sq(is3a)).or.(ds1_sq.lt.max(100.D0,0.25D0*dx*dx)).or.(ds3_sq.lt.vdss_sq(is3a))) cycle
