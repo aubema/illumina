@@ -176,11 +176,14 @@
        implicit none
        real*8 xi,yi,zi,xf,yf,zf,effet,siz,siz_0,siz_min
        integer ncell, ncell_dummy
-       real*8 zondif(3000000,5), zondif_dummy(3000000,5), siz_dummy
+       real*8 zondif(3000000,5), siz_dummy
+       real*8, allocatable :: zondif_dummy(:,:)
 
+       allocate(zondif_dummy(3000000,5))
        call zone_scat_dual(xi,yi,zi,xf,yf,zf,effet, &
             zondif,ncell,siz,siz_min, &
             zondif_dummy,ncell_dummy,siz_dummy,siz_min, siz_0)
+       deallocate(zondif_dummy)
        return
       end subroutine zone_scat
 

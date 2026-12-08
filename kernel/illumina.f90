@@ -178,6 +178,9 @@ program illumina
    real*8 fl_cloud_exit(width, width), src_cloud_exit(width, width), z_exit_cld
    integer nsrc_lamp, n_cld_pix
    logical down_above_cld, hit_cloudtop, do_scat2, do_scat3
+   real*8 z_max_terr
+   common /terrain_bounds/ z_max_terr
+
    real*8 t_frac_ct, rx_ct, ry_ct   
    integer x_ct, y_ct
    real*8 dfov_eff, d_ground_est, min_half_fov
@@ -385,6 +388,8 @@ program illumina
 
    call twodin(nbx,nby,ohfile,val2d)
    obsH(1:nbx,1:nby)=val2d(1:nbx,1:nby)
+   z_max_terr = maxval(altsol(1:nbx, 1:nby) + obsH(1:nbx, 1:nby)) + 1.D0
+
 
    call twodin(nbx,nby,odfile,val2d)
    do j=1,nby
@@ -825,8 +830,12 @@ program illumina
          rx_sr=refl_rx(irefl_idx)
          ry_sr=refl_ry(irefl_idx)
          z_sr=refl_z(irefl_idx)
+         ! Verifier que l'observateur est du cote visible (face avant) de la facette de sol
+         haut = -(rx_obs - rx_sr) * tan_inclix(x_sr, y_sr) - (ry_obs - ry_sr) * tan_incliy(x_sr, y_sr) + z_obs - z_sr
+         if (haut .le. 0.D0) cycle
          irefl1=refl_irefl(irefl_idx)
          call anglezenithal(rx_sr,ry_sr,z_sr,rx_obs,ry_obs,z_obs,zenith)
+
          call blocking(x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,dx,dy,nbx,nby,altsol,drefle,ofill,obsH,hh,ff1,ff2)
          call angle3points(rx_sr,ry_sr,z_sr,rx_obs,ry_obs,z_obs,rx,ry,rz,dang)
          dang=pi-dang
@@ -852,7 +861,7 @@ program illumina
       endif
    enddo
    if (verbose.ge.1) print*,' Obtrusive light calculations completed.'
-   radius_2=7000.D0
+   radius_2=10000.D0
    radius_3=7000.D0
    size_0=3000.D0
    if (scat_level.gt.1) then

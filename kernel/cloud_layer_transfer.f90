@@ -1,5 +1,5 @@
 !=======================================================================
-! Routine cloud_layer_transfer (Fixed & Optimized Gaussian Kernel)
+! Routine cloud_layer_transfer (Fast Terrain Bypass + Gaussian Kernel)
 !=======================================================================
       subroutine cloud_layer_transfer(z_obs, cloudt, cloudbase, cloudtop, cloudfrac, &
            nbx, nby, dx, dy, ntype, totlu, lamplu, lampal, pvalno, altsol, &
@@ -31,7 +31,7 @@
       real*8 cf_blur, lu_orig, z_s, rx_s, ry_s, rx_b, ry_b, z_entry, z_exit
       real*8 dz_clear, dz_clear2, r_max_ill, r_max_ill2, r_horiz2, dist2, distd
       real*8 zenith, cos_z, transm, transa, transl, hh, ff1, ff2, block_fac
-      real*8 p_dir, t_dir, t_diff, t_cld_tot, fl_entry_pix, dx_dy
+      real*8 p_dir, t_dir, t_diff, t_cld_tot, fl_entry_pix, dx_dy, z_max_terr
       real*8 tau_c_blur, dz_cloud, dz_eff_blur, tau_eff_blur, sigma_cld, inv_2sig2
       real*8 r_blur, dist2_blur, w_sum, w_blur, rad2deg
       real*8 fl_entry_grid(width, width)
@@ -43,10 +43,11 @@
       if ((cloudt .lt. 1) .or. (cloudt .gt. 5)) return
       if (cloudfrac .le. 0.D0) return
 
-      cf_blur  = max(0.D0, min(1.D0, cloudfrac / 100.D0))
-      rad2deg  = 180.D0 / pi
-      dz_cloud = max(1.D0, cloudtop - cloudbase)
-      dx_dy    = dx * dy
+      cf_blur    = max(0.D0, min(1.D0, cloudfrac / 100.D0))
+      rad2deg    = 180.D0 / pi
+      dz_cloud   = max(1.D0, cloudtop - cloudbase)
+      dx_dy      = dx * dy
+      z_max_terr = maxval(altsol(1:nbx, 1:nby) + obsH(1:nbx, 1:nby)) + 1.D0
 
       select case (cloudt)
          case (1)
@@ -112,15 +113,19 @@
                      r_horiz2 = (rx_b - rx_s)**2 + (ry_b - ry_s)**2
                      if (r_horiz2 .gt. r_max_ill2) cycle
 
-                     call blocking(i, j, z_s, ib, jb, z_entry, dx, dy, nbx, nby, &
-                                   altsol, drefle, ofill, obsH, hh, ff1, ff2)
-                     block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
-                     if (block_fac .le. 0.D0) cycle
+                     if ((z_s .gt. z_max_terr) .and. (z_entry .gt. z_max_terr)) then
+                        block_fac = 1.D0
+                     else
+                        call blocking(i, j, z_s, ib, jb, z_entry, dx, dy, nbx, nby, &
+                                      altsol, drefle, ofill, obsH, hh, ff1, ff2)
+                        block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
+                        if (block_fac .le. 0.D0) cycle
+                     endif
 
-                     dist2 = r_horiz2 + dz_clear2
-                     distd = max(1.D0, dsqrt(dist2))
-                     call anglezenithal(rx_s, ry_s, z_s, rx_b, ry_b, z_entry, zenith)
-                     cos_z = max(0.05D0, dabs(dcos(zenith)))
+                     dist2  = r_horiz2 + dz_clear2
+                     distd  = max(1.D0, dsqrt(dist2))
+                     zenith = dacos(max(-1.D0, min(1.D0, (z_entry - z_s) / distd)))
+                     cos_z  = max(0.05D0, dz_clear / distd)
 
                      call transmitm(zenith, z_s, z_entry, distd, transm, tranam, tabs)
                      call transmita(zenith, z_s, z_entry, distd, haer, transa, tranaa)
@@ -175,15 +180,19 @@
                r_horiz2 = (rx_b - rx_sr)**2 + (ry_b - ry_sr)**2
                if (r_horiz2 .gt. r_max_ill2) cycle
 
-               call blocking(x_sr, y_sr, z_sr, ib, jb, z_entry, dx, dy, nbx, nby, &
-                             altsol, drefle, ofill, obsH, hh, ff1, ff2)
-               block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
-               if (block_fac .le. 0.D0) cycle
+               if ((z_sr .gt. z_max_terr) .and. (z_entry .gt. z_max_terr)) then
+                  block_fac = 1.D0
+               else
+                  call blocking(x_sr, y_sr, z_sr, ib, jb, z_entry, dx, dy, nbx, nby, &
+                                altsol, drefle, ofill, obsH, hh, ff1, ff2)
+                  block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
+                  if (block_fac .le. 0.D0) cycle
+               endif
 
-               dist2 = r_horiz2 + dz_clear2
-               distd = max(1.D0, dsqrt(dist2))
-               call anglezenithal(rx_sr, ry_sr, z_sr, rx_b, ry_b, z_entry, zenith)
-               cos_z = max(0.05D0, dabs(dcos(zenith)))
+               dist2  = r_horiz2 + dz_clear2
+               distd  = max(1.D0, dsqrt(dist2))
+               zenith = dacos(max(-1.D0, min(1.D0, (z_entry - z_sr) / distd)))
+               cos_z  = max(0.05D0, dz_clear / distd)
 
                call transmitm(zenith, z_sr, z_entry, distd, transm, tranam, tabs)
                call transmita(zenith, z_sr, z_entry, distd, haer, transa, tranaa)
@@ -247,7 +256,6 @@
 
       ! ------------------------------------------------------------------
       ! STEP 3: Sources embedded INSIDE the cloud layer [cloudbase, cloudtop]
-      !         (BUG FIXED: dz_eff_blur & tau_eff_blur computed before sigma_cld)
       ! ------------------------------------------------------------------
       do stype = 1, ntype
          if (totlu(stype) .eq. 0.D0) cycle

@@ -11,8 +11,10 @@ c=======================================================================
       real*8 dx,dy,altsol(width,width),anga,pi,angaz1,ix,iy
       real*8 hcur,distc,distc_sq,posx,posy,scalef,zhoriz,z,d
       real*8 step_x,step_y,max_x,max_y,max_slope,slope,dz_eff
+      real*8 inv_2rearth
 
       parameter (pi=3.141592653589793D0)
+      parameter (inv_2rearth=1.D0/(2.D0*6371000.D0))
 
       angaz1=anga
       ix=dcos(angaz1)
@@ -39,7 +41,6 @@ c=======================================================================
         nx=idnint(posx/dx)
         ny=idnint(posy/dy)
 
-c Sauter si le rayon est encore sur le meme pixel (evite 2/3 des calculs)
         if ((nx.eq.prev_nx).and.(ny.eq.prev_ny)) cycle
         prev_nx=nx
         prev_ny=ny
@@ -49,7 +50,7 @@ c Sauter si le rayon est encore sur le meme pixel (evite 2/3 des calculs)
         else
           distc_sq=(dx*dble(nx-x))**2+(dy*dble(ny-y))**2
           distc=dsqrt(distc_sq)
-          call curvature(distc,hcur)
+          hcur=-distc_sq*inv_2rearth
           dz_eff=altsol(nx,ny)-hcur-z
           if (dz_eff.eq.0.D0) then
             slope=1.74532925199433D-6
@@ -63,7 +64,6 @@ c Sauter si le rayon est encore sur le meme pixel (evite 2/3 des calculs)
         endif
       enddo
 
-c Un seul appel a datan a la fin sur la pente maximale rencontree
       if (max_slope.gt.-1.D29) then
         zhoriz=pi*0.5D0-datan(max_slope)
       endif

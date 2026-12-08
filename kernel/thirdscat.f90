@@ -30,11 +30,12 @@
       real*8 ux_sa(max_vox), uy_sa(max_vox), uz_sa(max_vox)
       real*8 ux_ac(max_vox), uy_ac(max_vox), uz_ac(max_vox)
       integer vi(max_vox), vj(max_vox)
+      common /terrain_bounds/ z_max_terr
 
       un         = 1.D0
       rad2deg    = 180.D0 / pi
       min_dist2  = max(100.D0, 0.25D0 * dx * dx)
-      z_max_terr = maxval(altsol(1:nbx, 1:nby) + obsH(1:nbx, 1:nby)) + 1.D0
+
 
       rx_s   = dble(x_s) * dx
       ry_s   = dble(y_s) * dy
@@ -146,6 +147,9 @@
                endif
             endif
          else
+            ! Verifier que le voxel A est du cote visible (face avant) de la facette de sol
+            if (-(rx_difa - rx_sr)*dtan(inclix(x_sr,y_sr)) - (ry_difa - ry_sr)*dtan(incliy(x_sr,y_sr)) + z_difa - z_sr .le. 0.D0) cycle
+
             ds1_sq = (rx_sr - rx_difa)**2 + (ry_sr - ry_difa)**2 + (z_sr - z_difa)**2
             if ((ds1_sq .ge. vdss_sq(is3a)) .and. (ds1_sq .ge. min_dist2) .and. (ds3_sq .ge. vdss_sq(is3a))) then
                if ((z_sr .gt. z_max_terr) .and. (z_difa .gt. z_max_terr)) then
