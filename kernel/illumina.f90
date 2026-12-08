@@ -177,12 +177,11 @@ program illumina
    real*8 cf_blur
    real*8 fl_cloud_exit(width, width), src_cloud_exit(width, width), z_exit_cld
    integer nsrc_lamp, n_cld_pix
-   logical down_above_cld, hit_cloudtop
+   logical down_above_cld, hit_cloudtop, do_scat2, do_scat3
    real*8 t_frac_ct, rx_ct, ry_ct   
    integer x_ct, y_ct
    real*8 dfov_eff, d_ground_est, min_half_fov
    integer x_g_est, y_g_est
- 
    verbose=1
    diamobj=1.D0
    rad2deg=180.D0/pi
@@ -1025,41 +1024,49 @@ program illumina
                               itodif1=itodif1+idif1
                               src_c1(isrc)=src_c1(isrc)+idif1
 
-                              if (scat_level.gt.1) then
-                                 if ((flux_2.gt.flux_total/(10.D0*stoplim)).or.(flux_total_2.eq.0.D0).or. &
-                                 ((z_c-z_obs.lt.3000.D0).and.(z_c.lt.6000.D0))) then
-                                    call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_2,zondi2,ndiff2,siz2,size_0,500.D0)
-                                    idif2=0.D0
-                                    icloud=0.D0
-                                    call secondscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
-                                    lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
-                                    zondi2,siz2,ndiff2,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
-                                    fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac, &
-                                    omefov,scal,portio,idif2,icloud,irefl_val,fl_cloud_exit)
-                                    itoclou=itoclou+icloud
-                                    src_cld(isrc)=src_cld(isrc)+icloud
-                                    itodif2=itodif2+idif2
-                                    src_c2(isrc)=src_c2(isrc)+idif2
-                                 endif
+                              do_scat2 = (scat_level.gt.1) .and. ((flux_2.gt.flux_total/(10.D0*stoplim)) .or. &
+                                         (flux_total_2.eq.0.D0) .or. ((z_c-z_obs.lt.3000.D0).and.(z_c.lt.6000.D0)))
+                              do_scat3 = (scat_level.gt.2) .and. ((flux_3.gt.flux_total/(20.D0*stoplim)) .or. &
+                                         (flux_total_3.eq.0.D0) .or. ((z_c-z_obs.lt.3000.D0).and.(z_c.lt.6000.D0)))
+
+                              if (do_scat2 .and. do_scat3) then
+                                 call zone_scat_dual(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_2, &
+                                      zondi2,ndiff2,siz2,500.D0, zondi3,ndiff3,siz3,1600.D0, size_0)
+                              elseif (do_scat2) then
+                                 call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_2,zondi2,ndiff2,siz2,size_0,500.D0)
+                              elseif (do_scat3) then
+                                 call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_3,zondi3,ndiff3,siz3,size_0,1600.D0)
                               endif
 
-                              if (scat_level.gt.2) then
-                                 if ((flux_3.gt.flux_total/(20.D0*stoplim)).or.(flux_total_3.eq.0.D0).or. &
-                                 ((z_c-z_obs.lt.3000.D0).and.(z_c.lt.6000.D0))) then
-                                    call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_3,zondi3,ndiff3,siz3,size_0,1600.D0)
-                                    idif3=0.D0
-                                    icloud=0.D0
-                                    call thirdscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
-                                    lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
-                                    zondi3,siz3,ndiff3,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
-                                    fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac, &
-                                    omefov,scal,portio,idif3,icloud,irefl_val,fl_cloud_exit)
-                                    itoclou=itoclou+icloud
-                                    src_cld(isrc)=src_cld(isrc)+icloud
-                                    itodif3=itodif3+idif3
-                                    src_c3(isrc)=src_c3(isrc)+idif3
-                                 endif
+                              if (do_scat2) then
+                                 idif2=0.D0
+                                 icloud=0.D0
+                                 call secondscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
+                                 lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
+                                 zondi2,siz2,ndiff2,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
+                                 fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac, &
+                                 omefov,scal,portio,idif2,icloud,irefl_val,fl_cloud_exit)
+                                 itoclou=itoclou+icloud
+                                 src_cld(isrc)=src_cld(isrc)+icloud
+                                 itodif2=itodif2+idif2
+                                 src_c2(isrc)=src_c2(isrc)+idif2
                               endif
+
+                              if (do_scat3) then
+                                 idif3=0.D0
+                                 icloud=0.D0
+                                 call thirdscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
+                                 lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
+                                 zondi3,siz3,ndiff3,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
+                                 fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac, &
+                                 omefov,scal,portio,idif3,icloud,irefl_val,fl_cloud_exit)
+                                 itoclou=itoclou+icloud
+                                 src_cld(isrc)=src_cld(isrc)+icloud
+                                 itodif3=itodif3+idif3
+                                 src_c3(isrc)=src_c3(isrc)+idif3
+                              endif
+
+ 
                               ! --- 2. Reflexions au sol associees a cette lampe (rho = 1) ---
                               rho=1
                               do irefl_idx=src_refl_start(isrc),src_refl_end(isrc)
@@ -1069,7 +1076,6 @@ program illumina
                                  ry_sr=refl_ry(irefl_idx)
                                  z_sr=refl_z(irefl_idx)
                                  irefl_val=refl_irefl(irefl_idx)
-
                                  if ((x_c.ne.x_sr).and.(y_c.ne.y_sr).and.(z_c.ne.z_sr)) then
                                     idif1=0.D0
                                     icloud=0.D0
@@ -1082,48 +1088,54 @@ program illumina
                                     itodif1=itodif1+idif1
                                     src_c1(isrc)=src_c1(isrc)+idif1
 
-                                    if (scat_level.gt.1) then
-                                       if ((flux_2.gt.flux_total/(10.D0*stoplim)).or.(flux_total_2.eq.0.D0).or. &
-                                       ((z_c-z_obs.lt.3000.D0).and.(z_c.lt.6000.D0))) then
-                                          if (reflsiz.gt.500.D0) then
-                                             call zone_scat(rx_sr,ry_sr,z_sr,rx_c,ry_c,z_c,radius_2,zondi2,ndiff2,siz2,size_0, &
-                                             500.D0)
-                                          endif
-                                          idif2=0.D0
-                                          icloud=0.D0
-                                          call secondscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
-                                          lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
-                                          zondi2,siz2,ndiff2,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
-                                          fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac, &
-                                          omefov,scal,portio,idif2,icloud,irefl_val,fl_cloud_exit)
-                                          itoclou=itoclou+icloud
-                                          src_cld(isrc)=src_cld(isrc)+icloud
-                                          itodif2=itodif2+idif2
-                                          src_c2(isrc)=src_c2(isrc)+idif2
+                                    do_scat2 = (scat_level.gt.1) .and. ((flux_2.gt.flux_total/(10.D0*stoplim)) .or. &
+                                               (flux_total_2.eq.0.D0) .or. ((z_c-z_obs.lt.3000.D0).and.(z_c.lt.6000.D0)))
+                                    do_scat3 = (scat_level.gt.2) .and. ((flux_3.gt.flux_total/(20.D0*stoplim)) .or. &
+                                               (flux_total_3.eq.0.D0) .or. ((z_c-z_obs.lt.3000.D0).and.(z_c.lt.6000.D0)))
+
+                                    if (reflsiz.gt.500.D0) then
+                                       if (do_scat2 .and. do_scat3) then
+                                          call zone_scat_dual(rx_sr,ry_sr,z_sr,rx_c,ry_c,z_c,radius_2, &
+                                               zondi2,ndiff2,siz2,500.D0, zondi3,ndiff3,siz3,1600.D0, size_0)
+                                       elseif (do_scat2) then
+                                          call zone_scat(rx_sr,ry_sr,z_sr,rx_c,ry_c,z_c,radius_2,zondi2,ndiff2,siz2, &
+                                               size_0,500.D0)
+                                       elseif (do_scat3) then
+                                          call zone_scat(rx_sr,ry_sr,z_sr,rx_c,ry_c,z_c,radius_3,zondi3,ndiff3,siz3, &
+                                               size_0,1600.D0)
                                        endif
                                     endif
 
-                                    if (scat_level.gt.2) then
-                                       if ((flux_3.gt.flux_total/(20.D0*stoplim)).or.(flux_total_3.eq.0.D0).or. &
-                                       ((z_c-z_obs.lt.3000.D0).and.(z_c.lt.6000.D0))) then
-                                          if (reflsiz.gt.500.D0) then
-                                             call zone_scat(rx_sr,ry_sr,z_sr,rx_c,ry_c,z_c,radius_3,zondi3,ndiff3,siz3,size_0, &
-                                             1600.D0)
-                                          endif
-                                          idif3=0.D0
-                                          icloud=0.D0
-                                          call thirdscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
-                                          lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
-                                          zondi3,siz3,ndiff3,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
-                                          fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac, &
-                                          omefov,scal,portio,idif3,icloud,irefl_val,fl_cloud_exit)
-                                          itoclou=itoclou+icloud
-                                          src_cld(isrc)=src_cld(isrc)+icloud
-                                          itodif3=itodif3+idif3
-                                          src_c3(isrc)=src_c3(isrc)+idif3
-                                       endif
+                                    if (do_scat2) then
+                                       idif2=0.D0
+                                       icloud=0.D0
+                                       call secondscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
+                                       lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
+                                       zondi2,siz2,ndiff2,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
+                                       fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac, &
+                                       omefov,scal,portio,idif2,icloud,irefl_val,fl_cloud_exit)
+                                       itoclou=itoclou+icloud
+                                       src_cld(isrc)=src_cld(isrc)+icloud
+                                       itodif2=itodif2+idif2
+                                       src_c2(isrc)=src_c2(isrc)+idif2
+                                    endif
+
+                                    if (do_scat3) then
+                                       idif3=0.D0
+                                       icloud=0.D0
+                                       call thirdscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
+                                       lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
+                                       zondi3,siz3,ndiff3,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
+                                       fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac, &
+                                       omefov,scal,portio,idif3,icloud,irefl_val,fl_cloud_exit)
+                                       itoclou=itoclou+icloud
+                                       src_cld(isrc)=src_cld(isrc)+icloud
+                                       itodif3=itodif3+idif3
+                                       src_c3(isrc)=src_c3(isrc)+idif3
                                     endif
                                  endif
+
+
                               enddo
                            endif
                         enddo

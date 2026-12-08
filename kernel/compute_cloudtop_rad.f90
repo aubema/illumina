@@ -1,8 +1,5 @@
 !=======================================================================
-! Routine compute_cloudtop_rad
-! Computes the upward diffuse radiance emerging from the cloud top at
-! impact point (rx_ct, ry_ct, cloudtop) for a downward-looking observer
-! above the clouds (z_obs > cloudtop, angvis < 0 deg).
+! Routine compute_cloudtop_rad (Fixed incidence angle in cloudreflectance)
 !=======================================================================
       subroutine compute_cloudtop_rad(x_ct, y_ct, rx_ct, ry_ct, cloudtop, cloudbase, cloudt, cloudfrac, &
            rx_obs, ry_obs, z_obs, nbx, nby, dx, dy, nsrc_act, src_x, src_y, src_stype, src_rx, src_ry, src_z, src_lu_orig, &
@@ -32,10 +29,10 @@
 
       integer isrc, irefl_idx, x_s, y_s, x_sr, y_sr, stype, anglez
       real*8 rx_s, ry_s, z_s, rx_sr, ry_sr, z_sr
-      real*8 cf, rad2deg, r_horiz2, dist2, distd, zenith, cos_z
+      real*8 cf, rad2deg, r_horiz2, dist2, distd, zenith, zen_inc, cos_z
       real*8 transm, transa, transl, hh, ff1, ff2, block_fac, p_dir, rcloud
       real*8 fl_contrib, dist_obs_ct, zen_obs, att_obs_ct, scale_flux
-      real*8 fctcld_trans, tot_lu_sub, w_sub
+      real*8 fctcld_trans, tot_lu_sub, w_sub, dx_dy, min_dist2
 
       fctcld = 0.D0
       src_fctcld = 0.D0
@@ -44,9 +41,10 @@
       cf = max(0.D0, min(1.D0, cloudfrac / 100.D0))
       if (cf .le. 0.D0) return
 
-      rad2deg = 180.D0 / pi
+      rad2deg   = 180.D0 / pi
+      dx_dy     = dx * dy
+      min_dist2 = max(100.D0, 0.25D0 * dx * dx)
 
-      ! Atmospheric transmittance from cloud-top impact point to observer
       dist_obs_ct = dsqrt((rx_obs - rx_ct)**2 + (ry_obs - ry_ct)**2 + (z_obs - cloudtop)**2)
       if (dist_obs_ct .le. 0.D0) return
       call anglezenithal(rx_ct, ry_ct, cloudtop, rx_obs, ry_obs, z_obs, zen_obs)
@@ -55,21 +53,18 @@
       call transmita(zen_obs, cloudtop, z_obs, dist_obs_ct, hlay, transl, tranal)
       att_obs_ct = transm * transa * transl
 
-      ! Conversion factor from Lambertian radiance [W/sr/m^2/nm] to ILLUMINA flux units
       scale_flux = omefov * pi * (diamobj / 2.D0)**2 * att_obs_ct
 
-      ! --- 1. Upward diffuse flux emerging from cloud top (sources below & inside cloud) ---
-      ! Precomputed in cloud_layer_transfer (clear-sky illumination on cloudbase + Gaussian spread)
-      fl_contrib   = fl_cloud_exit(x_ct, y_ct) / (dx * dy)
+      ! --- 1. Upward diffuse flux emerging from cloud top ---
+      fl_contrib   = fl_cloud_exit(x_ct, y_ct) / dx_dy
       fctcld_trans = (fl_contrib / pi) * scale_flux
-      ! Distribute transmitted cloud-top contribution onto src_fctcld for source attribution map
+      tot_lu_sub   = 0.D0
       if (fctcld_trans .gt. 0.D0) then
-         tot_lu_sub = 0.D0
          do isrc = 1, nsrc_act
             if ((src_z(isrc) .le. cloudtop) .and. (src_stype(isrc) .gt. 0)) then
                r_horiz2 = (rx_ct - src_rx(isrc))**2 + (ry_ct - src_ry(isrc))**2
                tot_lu_sub = tot_lu_sub + src_lu_orig(isrc) / &
-                            max(dx * dy, r_horiz2 + (cloudtop - src_z(isrc))**2)
+                            max(dx_dy, r_horiz2 + (cloudtop - src_z(isrc))**2)
             endif
          enddo
          if (tot_lu_sub .gt. 0.D0) then
@@ -77,16 +72,13 @@
                if ((src_z(isrc) .le. cloudtop) .and. (src_stype(isrc) .gt. 0)) then
                   r_horiz2 = (rx_ct - src_rx(isrc))**2 + (ry_ct - src_ry(isrc))**2
                   w_sub = (src_lu_orig(isrc) / &
-                           max(dx * dy, r_horiz2 + (cloudtop - src_z(isrc))**2)) / tot_lu_sub
+                           max(dx_dy, r_horiz2 + (cloudtop - src_z(isrc))**2)) / tot_lu_sub
                   src_fctcld(isrc) = src_fctcld(isrc) + fctcld_trans * w_sub
                endif
             enddo
          endif
       endif
-
-
-
-      ! --- 2. Direct lamps strictly ABOVE cloud top (z_s > cloudtop) reflected off cloud top ---
+      ! --- 2. Direct lamps strictly ABOVE cloud top (z_s > cloudtop) ---
       do isrc = 1, nsrc_act
          z_s = src_z(isrc)
          if (z_s .le. cloudtop) cycle
@@ -99,7 +91,7 @@
 
          r_horiz2 = (rx_ct - rx_s)**2 + (ry_ct - ry_s)**2
          dist2    = r_horiz2 + (z_s - cloudtop)**2
-         if (dist2 .lt. max(100.D0, 0.25D0 * dx * dx)) cycle
+         if (dist2 .lt. min_dist2) cycle
 
          call blocking(x_s, y_s, z_s, x_ct, y_ct, cloudtop, dx, dy, nbx, nby, altsol, drefle, ofill, obsH, hh, ff1, ff2)
          block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
@@ -107,7 +99,8 @@
 
          distd = dsqrt(dist2)
          call anglezenithal(rx_s, ry_s, z_s, rx_ct, ry_ct, cloudtop, zenith)
-         cos_z = max(0.05D0, dabs(dcos(zenith)))
+         cos_z   = max(0.05D0, dabs(dcos(zenith)))
+         zen_inc = dacos(min(1.D0, dabs(dcos(zenith))))
 
          call transmitm(zenith, z_s, cloudtop, distd, transm, tranam, tabs)
          call transmita(zenith, z_s, cloudtop, distd, haer, transa, tranaa)
@@ -115,14 +108,14 @@
 
          anglez = idnint(rad2deg * zenith) + 1
          p_dir  = pvalno(anglez, stype)
-         call cloudreflectance(pi - zenith, cloudt, rcloud)
+         call cloudreflectance(zen_inc, cloudt, rcloud)
 
          fl_contrib = lamplu(x_s, y_s, stype) * p_dir * (cos_z / dist2) * transm * transa * transl * &
                       block_fac * rcloud * cf
          src_fctcld(isrc) = src_fctcld(isrc) + (fl_contrib / pi) * scale_flux
       enddo
 
-      ! --- 3. Ground reflections strictly ABOVE cloud top (z_sr > cloudtop) reflected off cloud top ---
+      ! --- 3. Ground reflections strictly ABOVE cloud top (z_sr > cloudtop) ---
       do irefl_idx = 1, nrefl_act
          z_sr = refl_z(irefl_idx)
          if (z_sr .le. cloudtop) cycle
@@ -135,7 +128,7 @@
 
          r_horiz2 = (rx_ct - rx_sr)**2 + (ry_ct - ry_sr)**2
          dist2    = r_horiz2 + (z_sr - cloudtop)**2
-         if (dist2 .lt. max(100.D0, 0.25D0 * dx * dx)) cycle
+         if (dist2 .lt. min_dist2) cycle
 
          call blocking(x_sr, y_sr, z_sr, x_ct, y_ct, cloudtop, dx, dy, nbx, nby, altsol, drefle, ofill, obsH, hh, ff1, ff2)
          block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
@@ -143,14 +136,15 @@
 
          distd = dsqrt(dist2)
          call anglezenithal(rx_sr, ry_sr, z_sr, rx_ct, ry_ct, cloudtop, zenith)
-         cos_z = max(0.05D0, dabs(dcos(zenith)))
+         cos_z   = max(0.05D0, dabs(dcos(zenith)))
+         zen_inc = dacos(min(1.D0, dabs(dcos(zenith))))
 
          call transmitm(zenith, z_sr, cloudtop, distd, transm, tranam, tabs)
          call transmita(zenith, z_sr, cloudtop, distd, haer, transa, tranaa)
          call transmita(zenith, z_sr, cloudtop, distd, hlay, transl, tranal)
-         call cloudreflectance(pi - zenith, cloudt, rcloud)
+         call cloudreflectance(zen_inc, cloudt, rcloud)
 
-         fl_contrib = refl_irefl(irefl_idx) * (dx * dy) * (cos_z / dist2) * transm * transa * transl * &
+         fl_contrib = refl_irefl(irefl_idx) * dx_dy * (cos_z / dist2) * transm * transa * transl * &
                       block_fac * rcloud * cf
          src_fctcld(isrc) = src_fctcld(isrc) + (fl_contrib / pi) * scale_flux
       enddo

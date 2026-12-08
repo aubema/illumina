@@ -1,10 +1,5 @@
 !=======================================================================
-! Routine cloud_layer_transfer
-! Computes exact 3D clear-sky illumination on the entry cloud boundary
-! (cloudbase if z_obs > cloudtop; cloudtop if z_obs < cloudbase) from all
-! visible sources on the opposite side, followed by bidirectional cloud
-! transmittance (cloudtrans) and Davis et al. (1997) Gaussian diffusion
-! broadening onto the exit cloud boundary.
+! Routine cloud_layer_transfer (Fixed & Optimized Gaussian Kernel)
 !=======================================================================
       subroutine cloud_layer_transfer(z_obs, cloudt, cloudbase, cloudtop, cloudfrac, &
            nbx, nby, dx, dy, ntype, totlu, lamplu, lampal, pvalno, altsol, &
@@ -31,16 +26,16 @@
       integer irefl_idx, x_sr, y_sr
       real*8 irefl_val, rx_sr, ry_sr, z_sr
 
-
-      integer stype, i, j, ib, jb, ii, jj, rad_ill, rad_pix, anglez
+      integer stype, i, j, ib, jb, ii, jj, di, dj, rad_ill, rad_pix, anglez
       integer ib_min, ib_max, jb_min, jb_max, i_min_b, i_max_b, j_min_b, j_max_b
       real*8 cf_blur, lu_orig, z_s, rx_s, ry_s, rx_b, ry_b, z_entry, z_exit
-      real*8 dz_clear, r_max_ill, r_max_ill2, r_horiz2, dist2, distd
+      real*8 dz_clear, dz_clear2, r_max_ill, r_max_ill2, r_horiz2, dist2, distd
       real*8 zenith, cos_z, transm, transa, transl, hh, ff1, ff2, block_fac
-      real*8 p_dir, t_dir, t_diff, t_cld_tot, fl_entry_pix
-      real*8 tau_c_blur, dz_cloud, dz_eff_blur, tau_eff_blur, sigma_cld
+      real*8 p_dir, t_dir, t_diff, t_cld_tot, fl_entry_pix, dx_dy
+      real*8 tau_c_blur, dz_cloud, dz_eff_blur, tau_eff_blur, sigma_cld, inv_2sig2
       real*8 r_blur, dist2_blur, w_sum, w_blur, rad2deg
       real*8 fl_entry_grid(width, width)
+      real*8 w_kern(-35:35, -35:35)
 
       fl_cloud_exit(1:nbx, 1:nby)  = 0.D0
       src_cloud_exit(1:nbx, 1:nby) = 0.D0
@@ -51,6 +46,7 @@
       cf_blur  = max(0.D0, min(1.D0, cloudfrac / 100.D0))
       rad2deg  = 180.D0 / pi
       dz_cloud = max(1.D0, cloudtop - cloudbase)
+      dx_dy    = dx * dy
 
       select case (cloudt)
          case (1)
@@ -67,7 +63,6 @@
             tau_c_blur = 10.0D0
       end select
 
-      ! Determine cloud entry and exit boundaries according to observer side
       if (z_obs .gt. cloudtop) then
          z_entry = cloudbase
          z_exit  = cloudtop
@@ -78,31 +73,28 @@
          return
       endif
 
-      ! Full-thickness Gaussian diffusion radius for rays traversing [z_entry -> z_exit]
       sigma_cld = dz_cloud / dsqrt(max(1.D0, 3.D0 * tau_c_blur * (1.D0 - 0.85D0)))
 
       ! ------------------------------------------------------------------
       ! STEP 1: Clear-sky illumination onto cloud entry boundary (z_entry)
-      !         from sources on the opposite side of the cloud layer
       ! ------------------------------------------------------------------
       fl_entry_grid(1:nbx, 1:nby) = 0.D0
 
       do stype = 1, ntype
          if (totlu(stype) .eq. 0.D0) cycle
          do j = 1, nby
+            ry_s = dble(j) * dy
             do i = 1, nbx
                lu_orig = lamplu(i, j, stype)
                if (lu_orig .le. 0.D0) cycle
                z_s = altsol(i, j) + lampal(i, j)
 
-               ! Only sources strictly on the opposite side illuminate z_entry in clear air
                if ((z_obs .gt. cloudtop) .and. (z_s .ge. cloudbase)) cycle
                if ((z_obs .lt. cloudbase) .and. (z_s .le. cloudtop)) cycle
 
-               rx_s = dble(i) * dx
-               ry_s = dble(j) * dy
-               dz_clear = dabs(z_entry - z_s)
-               ! Cut off clear-sky illumination beyond ~78 deg zenith (5 * dz_clear)
+               rx_s       = dble(i) * dx
+               dz_clear   = dabs(z_entry - z_s)
+               dz_clear2  = dz_clear * dz_clear
                r_max_ill  = max(2.D0 * dx, 5.D0 * dz_clear)
                r_max_ill2 = r_max_ill * r_max_ill
                rad_ill    = min(nbx, idnint(r_max_ill / dx))
@@ -125,7 +117,7 @@
                      block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
                      if (block_fac .le. 0.D0) cycle
 
-                     dist2 = r_horiz2 + dz_clear * dz_clear
+                     dist2 = r_horiz2 + dz_clear2
                      distd = max(1.D0, dsqrt(dist2))
                      call anglezenithal(rx_s, ry_s, z_s, rx_b, ry_b, z_entry, zenith)
                      cos_z = max(0.05D0, dabs(dcos(zenith)))
@@ -137,15 +129,12 @@
                      anglez = idnint(rad2deg * zenith) + 1
                      p_dir  = pvalno(anglez, stype)
 
-                     ! Diffuse transmittance through full cloud thickness [z_entry -> z_exit]
                      call cloudtrans(z_entry, z_exit, zenith, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
                      if (t_diff .le. 0.D0) cycle
 
-                     ! Diffuse radiant flux [W/nm] transmitted through cloud pixel (ib, jb) of area dx*dy
-                     fl_entry_pix = lu_orig * p_dir * (cos_z / dist2) * (dx * dy) * &
+                     fl_entry_pix = lu_orig * p_dir * (cos_z / dist2) * dx_dy * &
                                     transm * transa * transl * block_fac * t_diff
                      fl_entry_grid(ib, jb) = fl_entry_grid(ib, jb) + fl_entry_pix
-
                   enddo
                enddo
             enddo
@@ -164,11 +153,11 @@
          ry_sr = refl_ry(irefl_idx)
          z_sr  = refl_z(irefl_idx)
 
-         ! Only ground reflections strictly on the opposite side illuminate z_entry
          if ((z_obs .gt. cloudtop) .and. (z_sr .ge. cloudbase)) cycle
          if ((z_obs .lt. cloudbase) .and. (z_sr .le. cloudtop)) cycle
 
          dz_clear   = dabs(z_entry - z_sr)
+         dz_clear2  = dz_clear * dz_clear
          r_max_ill  = max(2.D0 * dx, 5.D0 * dz_clear)
          r_max_ill2 = r_max_ill * r_max_ill
          rad_ill    = min(nbx, idnint(r_max_ill / dx))
@@ -191,7 +180,7 @@
                block_fac = (1.D0 - ff1) * (1.D0 - ff2) * hh
                if (block_fac .le. 0.D0) cycle
 
-               dist2 = r_horiz2 + dz_clear * dz_clear
+               dist2 = r_horiz2 + dz_clear2
                distd = max(1.D0, dsqrt(dist2))
                call anglezenithal(rx_sr, ry_sr, z_sr, rx_b, ry_b, z_entry, zenith)
                cos_z = max(0.05D0, dabs(dcos(zenith)))
@@ -203,51 +192,62 @@
                call cloudtrans(z_entry, z_exit, zenith, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
                if (t_diff .le. 0.D0) cycle
 
-               ! Diffuse Lambertian ground pixel flux transmitted through cloud
-               fl_entry_pix = irefl_val * (dx * dy) * cos_z * (cos_z / dist2) * (dx * dy) * &
+               fl_entry_pix = irefl_val * dx_dy * cos_z * (cos_z / dist2) * dx_dy * &
                               transm * transa * transl * block_fac * t_diff
                fl_entry_grid(ib, jb) = fl_entry_grid(ib, jb) + fl_entry_pix
-
             enddo
          enddo
       enddo
-
       ! ------------------------------------------------------------------
-      ! STEP 2: Gaussian diffusion broadening of fl_entry_grid -> fl_cloud_exit
+      ! STEP 2: Gaussian diffusion broadening (Precomputed 2D Kernel)
+      ! ------------------------------------------------------------------
+      if (sigma_cld .gt. 0.5D0 * dx) then
+         r_blur    = 2.5D0 * sigma_cld
+         rad_pix   = min(35, idnint(r_blur / dx))
+         inv_2sig2 = -0.5D0 / (sigma_cld * sigma_cld)
+         do dj = -rad_pix, rad_pix
+            do di = -rad_pix, rad_pix
+               dist2_blur = (dble(di) * dx)**2 + (dble(dj) * dy)**2
+               w_kern(di, dj) = dexp(inv_2sig2 * dist2_blur)
+            enddo
+         enddo
 
-      do jb = 1, nby
-         do ib = 1, nbx
-            lu_orig = fl_entry_grid(ib, jb)
-            if (lu_orig .le. 0.D0) cycle
-            if (sigma_cld .gt. 0.5D0 * dx) then
-               r_blur  = 2.5D0 * sigma_cld
-               rad_pix = min(35, idnint(r_blur / dx))
+         do jb = 1, nby
+            j_min_b = max(1, jb - rad_pix)
+            j_max_b = min(nby, jb + rad_pix)
+            do ib = 1, nbx
+               lu_orig = fl_entry_grid(ib, jb)
+               if (lu_orig .le. 0.D0) cycle
                i_min_b = max(1, ib - rad_pix)
                i_max_b = min(nbx, ib + rad_pix)
-               j_min_b = max(1, jb - rad_pix)
-               j_max_b = min(nby, jb + rad_pix)
-               w_sum   = 0.D0
+
+               w_sum = 0.D0
                do jj = j_min_b, j_max_b
                   do ii = i_min_b, i_max_b
-                     dist2_blur = (dble(ii - ib)*dx)**2 + (dble(jj - jb)*dy)**2
-                     w_sum = w_sum + dexp(-0.5D0 * dist2_blur / (sigma_cld * sigma_cld))
+                     w_sum = w_sum + w_kern(ii - ib, jj - jb)
                   enddo
                enddo
+               w_blur = (cf_blur * lu_orig) / w_sum
                do jj = j_min_b, j_max_b
                   do ii = i_min_b, i_max_b
-                     dist2_blur = (dble(ii - ib)*dx)**2 + (dble(jj - jb)*dy)**2
-                     w_blur = dexp(-0.5D0 * dist2_blur / (sigma_cld * sigma_cld)) / w_sum
-                     fl_cloud_exit(ii, jj) = fl_cloud_exit(ii, jj) + cf_blur * lu_orig * w_blur
+                     fl_cloud_exit(ii, jj) = fl_cloud_exit(ii, jj) + w_blur * w_kern(ii - ib, jj - jb)
                   enddo
                enddo
-            else
-               fl_cloud_exit(ib, jb) = fl_cloud_exit(ib, jb) + cf_blur * lu_orig
-            endif
+            enddo
          enddo
-      enddo
+      else
+         do jb = 1, nby
+            do ib = 1, nbx
+               if (fl_entry_grid(ib, jb) .gt. 0.D0) then
+                  fl_cloud_exit(ib, jb) = fl_cloud_exit(ib, jb) + cf_blur * fl_entry_grid(ib, jb)
+               endif
+            enddo
+         enddo
+      endif
 
       ! ------------------------------------------------------------------
       ! STEP 3: Sources embedded INSIDE the cloud layer [cloudbase, cloudtop]
+      !         (BUG FIXED: dz_eff_blur & tau_eff_blur computed before sigma_cld)
       ! ------------------------------------------------------------------
       do stype = 1, ntype
          if (totlu(stype) .eq. 0.D0) cycle
@@ -258,7 +258,6 @@
                z_s = altsol(i, j) + lampal(i, j)
                if ((z_s .ge. cloudbase) .and. (z_s .le. cloudtop)) then
 
-                  sigma_cld    = dz_eff_blur / dsqrt(max(1.D0, 3.D0 * tau_eff_blur * (1.D0 - 0.85D0)))
                   if (z_obs .lt. cloudbase) then
                      dz_eff_blur = max(1.D0, z_s - cloudbase)
                      call cloudtrans(z_s, cloudbase, pi, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
@@ -266,26 +265,30 @@
                      dz_eff_blur = max(1.D0, cloudtop - z_s)
                      call cloudtrans(z_s, cloudtop, 0.D0, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
                   endif
+                  tau_eff_blur = tau_c_blur * (dz_eff_blur / dz_cloud)
+                  sigma_cld    = dz_eff_blur / dsqrt(max(1.D0, 3.D0 * tau_eff_blur * (1.D0 - 0.85D0)))
                   t_cld_tot    = t_diff
+
                   if (sigma_cld .gt. 0.5D0 * dx) then
-                     r_blur  = 2.5D0 * sigma_cld
-                     rad_pix = min(35, idnint(r_blur / dx))
-                     i_min_b = max(1, i - rad_pix)
-                     i_max_b = min(nbx, i + rad_pix)
-                     j_min_b = max(1, j - rad_pix)
-                     j_max_b = min(nby, j + rad_pix)
-                     w_sum   = 0.D0
+                     r_blur    = 2.5D0 * sigma_cld
+                     rad_pix   = min(35, idnint(r_blur / dx))
+                     inv_2sig2 = -0.5D0 / (sigma_cld * sigma_cld)
+                     i_min_b   = max(1, i - rad_pix)
+                     i_max_b   = min(nbx, i + rad_pix)
+                     j_min_b   = max(1, j - rad_pix)
+                     j_max_b   = min(nby, j + rad_pix)
+                     w_sum     = 0.D0
                      do jj = j_min_b, j_max_b
                         do ii = i_min_b, i_max_b
                            dist2_blur = (dble(ii - i)*dx)**2 + (dble(jj - j)*dy)**2
-                           w_sum = w_sum + dexp(-0.5D0 * dist2_blur / (sigma_cld * sigma_cld))
+                           w_kern(ii - i, jj - j) = dexp(inv_2sig2 * dist2_blur)
+                           w_sum = w_sum + w_kern(ii - i, jj - j)
                         enddo
                      enddo
+                     w_blur = (cf_blur * lu_orig * t_cld_tot) / w_sum
                      do jj = j_min_b, j_max_b
                         do ii = i_min_b, i_max_b
-                           dist2_blur = (dble(ii - i)*dx)**2 + (dble(jj - j)*dy)**2
-                           w_blur = dexp(-0.5D0 * dist2_blur / (sigma_cld * sigma_cld)) / w_sum
-                           fl_cloud_exit(ii, jj) = fl_cloud_exit(ii, jj) + cf_blur * lu_orig * t_cld_tot * w_blur
+                           fl_cloud_exit(ii, jj) = fl_cloud_exit(ii, jj) + w_blur * w_kern(ii - i, jj - j)
                         enddo
                      enddo
                   else
