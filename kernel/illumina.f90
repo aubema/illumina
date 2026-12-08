@@ -862,7 +862,7 @@ program illumina
    enddo
    if (verbose.ge.1) print*,' Obtrusive light calculations completed.'
    radius_2=10000.D0
-   radius_3=7000.D0
+   radius_3=radius_2
    size_0=3000.D0
    if (scat_level.gt.1) then
       print*,'Action radius of 2nd scattering =',radius_2
@@ -1040,9 +1040,9 @@ program illumina
 
                               if (do_scat2 .and. do_scat3) then
                                  call zone_scat_dual(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_2, &
-                                      zondi2,ndiff2,siz2,500.D0, zondi3,ndiff3,siz3,1600.D0, size_0)
+                                      zondi2,ndiff2,siz2,200.D0, zondi3,ndiff3,siz3,1600.D0, size_0)
                               elseif (do_scat2) then
-                                 call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_2,zondi2,ndiff2,siz2,size_0,500.D0)
+                                 call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_2,zondi2,ndiff2,siz2,size_0,200.D0)
                               elseif (do_scat3) then
                                  call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_3,zondi3,ndiff3,siz3,size_0,1600.D0)
                               endif
@@ -1102,13 +1102,13 @@ program illumina
                                     do_scat3 = (scat_level.gt.2) .and. ((flux_3.gt.flux_total/(20.D0*stoplim)) .or. &
                                                (flux_total_3.eq.0.D0) .or. ((z_c-z_obs.lt.3000.D0).and.(z_c.lt.6000.D0)))
 
-                                    if (reflsiz.gt.500.D0) then
+                                    if (reflsiz.gt.200.D0) then
                                        if (do_scat2 .and. do_scat3) then
                                           call zone_scat_dual(rx_sr,ry_sr,z_sr,rx_c,ry_c,z_c,radius_2, &
-                                               zondi2,ndiff2,siz2,500.D0, zondi3,ndiff3,siz3,1600.D0, size_0)
+                                               zondi2,ndiff2,siz2,200.D0, zondi3,ndiff3,siz3,1600.D0, size_0)
                                        elseif (do_scat2) then
                                           call zone_scat(rx_sr,ry_sr,z_sr,rx_c,ry_c,z_c,radius_2,zondi2,ndiff2,siz2, &
-                                               size_0,500.D0)
+                                               size_0,200.D0)
                                        elseif (do_scat3) then
                                           call zone_scat(rx_sr,ry_sr,z_sr,rx_c,ry_c,z_c,radius_3,zondi3,ndiff3,siz3, &
                                                size_0,1600.D0)
