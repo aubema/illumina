@@ -31,12 +31,13 @@
 ! **    - Angular photometry of a lamp is considered uniform along the azimuth                                        **
 ! **    - Sub-grid obstacles considered (with the mean free path of light toward ground, mean obstacle height, and    **
 ! **      obstacles transparency (filling factor)                                                                     **
-! **    - Molecules and aerosol optics (phase function, scattering probability, aerosol absorption)                   **
+! **    - Molecules and aerosol optics (phase function, scattering probability, aerosol and molecular absorption)     **
 ! **    - Exponential concentrations vertical profile                                                                 **
 ! **    - Accounting for heterogeneity luminaires number, luminaires heights, luminaire spectrum,                     **
 ! **      angular photometry, obstacle properties                                                                     **
 ! **    - Wavelength dependant                                                                                        **
-! **    - Cloud models (type and cloud base height) only the overhead clouds are considered with cloud fraction       **
+! **    - Cloud models (type and cloud base and top height)                                                           **
+! **    - light scattered, reflected and transmitted (ballistic and diffuse)                                          **
 ! **    - Support direct observation of a source                                                                      **
 ! **    - Direct observation of the ground is implemented                                                             **
 ! **                                                                                                                  **
