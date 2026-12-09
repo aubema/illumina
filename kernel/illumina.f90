@@ -293,7 +293,7 @@ program illumina
    write(2,*) mnaf,diffil
    print '(a, f0.1, a, f0.1)', 'Wavelength (nm) = ',lambda,' Aerosol optical depth = ',taua
    write(2,'(a, f0.1, a, f0.1)') 'Wavelength (nm) = ',lambda,' Aerosol optical depth = ',taua
-   write(2,'(a, i0, a, i0, a, f0.1)') 'Observer position (x,y,z)',x_obs,', ',y_obs,', ',z_o
+   write(2,'(a, i0, a, i0, a, f0.1)') 'Observer position (x,y,z) ',x_obs,', ',y_obs,', ',z_o
    print '(a, i0, a, i0, a, f0.1)', 'Observer position (x,y,z)',x_obs,', ',y_obs,', ',z_o
    write(2,'(a, f0.1, a, f0.1)') 'Elevation angle = ',angvis,' azim angle (counterclockwise from east) = ',azim
    print '(a, f0.1, a, f0.1)', 'Elevation angle = ',angvis,' azim angle (counterclockwise from east) = ',azim
