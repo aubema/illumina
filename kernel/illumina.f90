@@ -876,10 +876,10 @@ program illumina
       write(2,'(a, f0.1)')  'Minimum resolution for 2nd scattering = ', siz_min2    
    endif
    if (scat_level.gt.2) then
-      print '(a, f0.1)','Action radius of 3rd scattering =',radius_3
-      write(2,'(a, f0.1)')  ' Action radius of 3rd scattering =',radius_3
-      print '(a, f0.1)','Minimum resolution for 3rd scattering =',siz_min3
-      write(2,'(a, f0.1)') 'Minimum resolution for 3rd scattering =',siz_min3
+      print '(a, f0.1)','Action radius of 3rd scattering = ',radius_3
+      write(2,'(a, f0.1)')  ' Action radius of 3rd scattering = ',radius_3
+      print '(a, f0.1)','Minimum resolution for 3rd scattering = ',siz_min3
+      write(2,'(a, f0.1)') 'Minimum resolution for 3rd scattering = ',siz_min3
    endif
 
    if (scat_level.gt.0) then
