@@ -180,7 +180,7 @@ program illumina
    logical down_above_cld, hit_cloudtop, do_scat2, do_scat3
    real*8 z_max_terr
    common /terrain_bounds/ z_max_terr
-
+   real*8 siz_min2,siz_min3
    real*8 t_frac_ct, rx_ct, ry_ct   
    integer x_ct, y_ct
    real*8 dfov_eff, d_ground_est, min_half_fov
@@ -260,16 +260,19 @@ program illumina
    omemax=0.01D0
 
    if (verbose.gt.0) then
-      print*,'Pixel size = ',dx,' x ',dy
-      print*,'Maximum radius for reflection = ',reflsiz
+      print '(a, f0.1, a, f0.1)', 'Pixel size = ',dx,' x ',dy
+      print '(a, f0.1)', 'Maximum radius for reflection = ',reflsiz
    endif
    if (verbose.ge.1) then
-      print*,'First aerosol layer: 500nm AOD=',taua,'500nm angstrom coeff.=',alpha,'Scale height=',haer
-      print*,'Second aerosol layer: 500nm AOD=',layaod,'500nm angstrom coeff.=',layalp,'Scale height=',hlay
+      print '(a, f0.1, a, f0.1, a, f0.1)', 'First aerosol layer: 500nm AOD = ',taua,' 500nm angstrom coeff. = ',alpha, &
+      ' Scale height = ',haer
+      print '(a, f0.1, a, f0.1, a, f0.1)', 'Second aerosol layer: 500nm AOD = ',layaod,' 500nm angstrom coeff. = ',layalp, &
+      ' Scale height = ',hlay
       if (cloudt.eq.0) then
          print*,'Clear sky conditions.'
       else
-         print*,'Cloudy sky: cloud type=',cloudt,'Base:',cloudbase,'m  Top:',cloudtop,'m  Cloud fraction:',cloudfrac
+         print*,'Cloudy sky: cloud type = ',cloudt,' Base height = ',cloudbase,' m  Top height = ',cloudtop, &
+         ' m  Cloud fraction = ',cloudfrac
       endif
    endif
    
@@ -287,12 +290,12 @@ program illumina
    write(2,*) "ILLUMINA version 3.0-adaptive"
    write(2,*) 'FILE USED:'
    write(2,*) mnaf,diffil
-   print*,'Wavelength (nm):',lambda,' Aerosol optical depth:',taua
-   write(2,*) 'Wavelength (nm):',lambda,' Aerosol optical depth:',taua
-   write(2,*) 'Observer position (x,y,z)',x_obs,y_obs,z_o
-   print*,'Observer position (x,y,z)',x_obs,y_obs,z_o
-   write(2,*) 'Elevation angle:',angvis,' azim angle (counterclockwise from east)',azim
-   print*,'Elevation angle:',angvis,' azim angle (counterclockwise from east)',azim
+   print '(a, f0.1, a, f0.1)', 'Wavelength (nm) = ',lambda,' Aerosol optical depth = ',taua
+   write(2,'(a, f0.1, a, f0.1)') 'Wavelength (nm) = ',lambda,' Aerosol optical depth = ',taua
+   write(2,'(a, i0, a, i0, a, f0.1)') 'Observer position (x,y,z)',x_obs,', ',y_obs,', ',z_o
+   print '(a, i0, a, i0, a, f0.1)', 'Observer position (x,y,z)',x_obs,', ',y_obs,', ',z_o
+   write(2,'(a, f0.1, a, f0.1)') 'Elevation angle = ',angvis,' azim angle (counterclockwise from east) = ',azim
+   print '(a, f0.1, a, f0.1)', 'Elevation angle = ',angvis,' azim angle (counterclockwise from east) = ',azim
 
    if (verbose.ge.1) print*,'Initializing variables...'
    if (cloudt .eq. 0) then
@@ -477,7 +480,7 @@ program illumina
    endif
    z_obs = z_o + altsol(x_obs, y_obs)
    
-   if (verbose.ge.1) print*,'Observer altitude=',z_obs
+   if (verbose.ge.1) print '(a, f0.1)', 'Observer altitude = ', z_obs
    
    
    fl_cloud_exit(1:nbx, 1:nby)  = 0.D0
@@ -864,13 +867,19 @@ program illumina
    radius_2=10000.D0
    radius_3=radius_2
    size_0=3000.D0
+   siz_min2 = max(300.D0, 0.08D0 * dx)
+   siz_min3 = max(1600.D0, 0.40D0 * dx)
    if (scat_level.gt.1) then
-      print*,'Action radius of 2nd scattering =',radius_2
-      write(2,*) ' Action radius of 2nd scattering =',radius_2
+      print '(a, f0.1)','Action radius of 2nd scattering = ', radius_2 
+      write(2,'(a, f0.1)')  ' Action radius of 2nd scattering = ', radius_2 
+      print'(a, f0.1)','Minimum resolution for 2nd scattering = ', siz_min2 
+      write(2,'(a, f0.1)')  'Minimum resolution for 2nd scattering = ', siz_min2    
    endif
    if (scat_level.gt.2) then
-      print*,'Action radius of 3rd scattering =',radius_3
-      write(2,*) ' Action radius of 3rd scattering =',radius_3
+      print '(a, f0.1)','Action radius of 3rd scattering =',radius_3
+      write(2,'(a, f0.1)')  ' Action radius of 3rd scattering =',radius_3
+      print '(a, f0.1)','Minimum resolution for 3rd scattering =',siz_min3
+      write(2,'(a, f0.1)') 'Minimum resolution for 3rd scattering =',siz_min3
    endif
 
    if (scat_level.gt.0) then
@@ -1040,11 +1049,11 @@ program illumina
 
                               if (do_scat2 .and. do_scat3) then
                                  call zone_scat_dual(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_2, &
-                                      zondi2,ndiff2,siz2,300.D0, zondi3,ndiff3,siz3,1600.D0, size_0)
+                                      zondi2,ndiff2,siz2,siz_min2, zondi3,ndiff3,siz3,siz_min3, size_0)
                               elseif (do_scat2) then
-                                 call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_2,zondi2,ndiff2,siz2,size_0,300.D0)
+                                 call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_2,zondi2,ndiff2,siz2,size_0,siz_min2)
                               elseif (do_scat3) then
-                                 call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_3,zondi3,ndiff3,siz3,size_0,1600.D0)
+                                 call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_3,zondi3,ndiff3,siz3,size_0,siz_min3)
                               endif
 
                               if (do_scat2) then
@@ -1102,16 +1111,16 @@ program illumina
                                     do_scat3 = (scat_level.gt.2) .and. ((flux_3.gt.flux_total/(20.D0*stoplim)) .or. &
                                                (flux_total_3.eq.0.D0) .or. ((z_c-z_obs.lt.3000.D0).and.(z_c.lt.6000.D0)))
 
-                                    if (reflsiz.gt.300.D0) then
+                                    if (reflsiz.gt.siz_min2) then
                                        if (do_scat2 .and. do_scat3) then
                                           call zone_scat_dual(rx_sr,ry_sr,z_sr,rx_c,ry_c,z_c,radius_2, &
-                                               zondi2,ndiff2,siz2,300.D0, zondi3,ndiff3,siz3,1600.D0, size_0)
+                                               zondi2,ndiff2,siz2,siz_min2, zondi3,ndiff3,siz3,siz_min3, size_0)
                                        elseif (do_scat2) then
                                           call zone_scat(rx_sr,ry_sr,z_sr,rx_c,ry_c,z_c,radius_2,zondi2,ndiff2,siz2, &
-                                               size_0,300.D0)
+                                               size_0,siz_min2)
                                        elseif (do_scat3) then
                                           call zone_scat(rx_sr,ry_sr,z_sr,rx_c,ry_c,z_c,radius_3,zondi3,ndiff3,siz3, &
-                                               size_0,1600.D0)
+                                               size_0,siz_min3)
                                        endif
                                     endif
 

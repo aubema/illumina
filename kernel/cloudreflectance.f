@@ -20,48 +20,23 @@ c
 c    Contact: martin.aube@cegepsherbrooke.qc.ca
 c
 c
-c2345678901234567890123456789012345678901234567890123456789012345678901234
-c
+c=======================================================================
+c     Routine cloudreflectance (Optimized Horner + Double Precision)
+c=======================================================================
       subroutine cloudreflectance(angzen,cloudt,rcloud)
-c
-c=======================================================================
-c     Variables declaration
-c=======================================================================
+      implicit none
       integer cloudt
-c  fitted parameters for the cloud reflectance as a function of the incident zenith angle
-c  rho(z)=a0+a1*cos z + a2 * cos^2 z + a3 * cos^3 z according to Shapiro 1982 Table 10
-c cloud no 1 are thin cirrus & cirrostratus
-c cloud no 2 are thick cirrus & cirrostratus
-c cloud no 3 are altostratus & altocumulus
-c cloud no 4 are stratocumulus & stratus
-c cloud no 5 are cumulus & cumulonimbus
-      real*8 rhocld(5,4)
-      real*8 angzen,rcloud                                               
+      real*8 angzen,rcloud,mu
+      real*8 a0(5),a1(5),a2(5),a3(5)
 
-      rhocld(1,1)=0.25674
-      rhocld(1,2)=-0.18077
-      rhocld(1,3)=-0.21961
-      rhocld(1,4)=0.25272
-      rhocld(2,1)=0.60540
-      rhocld(2,2)=-0.55142
-      rhocld(2,3)=-0.23389
-      rhocld(2,4)=0.43648
-      rhocld(3,1)=0.66152
-      rhocld(3,2)=-0.14863
-      rhocld(3,3)=-0.08193
-      rhocld(3,4)=0.13442
-      rhocld(4,1)=0.71214
-      rhocld(4,2)=-0.15033
-      rhocld(4,3)=0.00696
-      rhocld(4,4)=0.03904
-      rhocld(5,1)=0.67072
-      rhocld(5,2)=-0.13805
-      rhocld(5,3)=-0.10895
-      rhocld(5,4)=0.09460
-       rcloud=rhocld(cloudt,1)+rhocld(cloudt,2)*dcos(angzen)
-     + +rhocld(cloudt,3)*(dcos(angzen))**2.+rhocld(cloudt,4)*
-     + (dcos(angzen))**3.
-c        print*,rcloud,angzen,cos(angzen)
+      parameter (a0=(/0.25674D0, 0.60540D0, 0.66152D0, 0.71214D0, 0.67072D0/))
+      parameter (a1=(/-0.18077D0, -0.55142D0, -0.14863D0, -0.15033D0, -0.13805D0/))
+      parameter (a2=(/-0.21961D0, -0.23389D0, -0.08193D0, 0.00696D0, -0.10895D0/))
+      parameter (a3=(/0.25272D0, 0.43648D0, 0.13442D0, 0.03904D0, 0.09460D0/))
+
+      mu = dcos(angzen)
+      rcloud = a0(cloudt) + mu * (a1(cloudt) + mu * (a2(cloudt) + mu * a3(cloudt)))
+
       return
       end
 
