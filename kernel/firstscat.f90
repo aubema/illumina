@@ -27,7 +27,8 @@
 
       un         = 1.D0
       rad2deg    = 180.D0 / pi
-      min_dist2  = max(100.D0, 0.25D0 * dx * dx)
+ !     min_dist2  = max(100.D0, 0.25D0 * dx * dx)
+      min_dist2 = 100.D0
 
 
       icloud = 0.D0

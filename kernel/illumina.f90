@@ -186,6 +186,18 @@ program illumina
    integer x_ct, y_ct
    real*8 dfov_eff, d_ground_est, min_half_fov
    integer x_g_est, y_g_est
+   integer*8 :: n_tot_dir, n_vis_hh_dir, n_vis_tot_dir, n_contrib_dir
+   integer*8 :: n_tot_ref, n_vis_hh_ref, n_vis_tot_ref, n_contrib_ref
+   real*8 d_far_val, cell_sz, n_pix_max, dom_span, pix_scale, half_span
+! test   
+   logical :: is_cloud_c
+      integer :: max_ndiff2
+      logical, allocatable :: c2_valid(:)
+      real*8, allocatable  :: c2_ds2(:), c2_dist(:)
+      real*8, allocatable  :: c2_ux(:), c2_uy(:), c2_uz(:)
+      real*8, allocatable  :: c2_atten(:), c2_pdif(:), c2_cld_fac(:)   
+!endtest   
+   
    verbose=1
    diamobj=1.D0
    rad2deg=180.D0/pi
@@ -358,20 +370,19 @@ program illumina
    itodif1=0.D0
    call transtoa(lambda,bandw,taua,layaod,pressi,tranam,tranaa,tranal,tabs)
    call twodin(nbx,nby,mnaf,altsol)
-
    do j=1,nby
       do i=1,nbx
          if (i.eq.1) then
             inclix(i,j)=datan((altsol(i+1,j)-altsol(i,j))/dble(dx))
          elseif (i.eq.nbx) then
-            inclix(i,j)=datan((altsol(i-1,j)-altsol(i,j))/(dble(dx)))
+            inclix(i,j)=datan((altsol(i,j)-altsol(i-1,j))/dble(dx))
          else
             inclix(i,j)=datan((altsol(i+1,j)-altsol(i-1,j))/(2.D0*dble(dx)))
          endif
          if (j.eq.1) then
             incliy(i,j)=datan((altsol(i,j+1)-altsol(i,j))/(dble(dy)))
          elseif (j.eq.nby) then
-            incliy(i,j)=datan((altsol(i,j-1)-altsol(i,j))/(dble(dy)))
+            incliy(i,j)=datan((altsol(i,j)-altsol(i,j-1))/dble(dy))
          else
             incliy(i,j)=datan((altsol(i,j+1)-altsol(i,j-1))/(2.D0*dble(dy)))
          endif
@@ -518,6 +529,14 @@ program illumina
    allocate(src_fctcld(max(1, nsrc_lamp + nbx * nby)))
    allocate(src_refl_start(max(1, nsrc_lamp + nbx * nby)))
    allocate(src_refl_end(max(1, nsrc_lamp + nbx * nby)))
+   
+! test
+   max_ndiff2 = size(zondi2, 1)
+   allocate(c2_valid(max_ndiff2), c2_ds2(max_ndiff2), c2_dist(max_ndiff2), &
+         c2_ux(max_ndiff2), c2_uy(max_ndiff2), c2_uz(max_ndiff2), &
+         c2_atten(max_ndiff2), c2_pdif(max_ndiff2), c2_cld_fac(max_ndiff2))
+!endtest   
+   
    src_fctcld = 0.D0
    src_refl_start = 1
    src_refl_end = 0
@@ -774,10 +793,20 @@ program illumina
          if (verbose .ge. 1) print*, 'Adjusted effective full DFOV for terrain interception [deg]:', 2.D0 * dfov_eff * rad2deg
       endif
    endif
+   ! calculate the number of ground facets/sources visible from the observer compared to the total number of facets/sources
+   ! --- Initialisation ---
+   n_tot_dir = 0
+   n_vis_hh_dir = 0
+   n_vis_tot_dir = 0
+   n_contrib_dir = 0
 
+   n_tot_ref = 0
+   n_vis_hh_ref = 0
+   n_vis_tot_ref = 0
+   n_contrib_ref = 0
 
    if (verbose.ge.1) print*,' Calculating obtrusive light...'
-   do isrc=1,nsrc_act
+   do isrc=1,nsrc_act  ! direct components from sources
 
       x_s=src_x(isrc)
       y_s=src_y(isrc)
@@ -788,10 +817,15 @@ program illumina
       dho=(rx_obs-rx_s)*(rx_obs-rx_s)+(ry_obs-ry_s)*(ry_obs-ry_s)
       if ((dho.gt.0.D0).and.(z_s.ne.z_obs)) then
          call anglezenithal(rx_s,ry_s,z_s,rx_obs,ry_obs,z_obs,zenith)
-         call blocking(x_s,y_s,z_s,x_obs,y_obs,z_obs,dx,dy,nbx,nby,altsol,drefle,ofill,obsH,hh,ff1,ff2)
+         call blocking(x_obs,y_obs,z_obs,x_s,y_s,z_s,dx,dy,nbx,nby,altsol,drefle,ofill,obsH,hh,ff1,ff2)
+
+         n_tot_dir = n_tot_dir + 1
+         if (hh .gt. 0.5D0) n_vis_hh_dir = n_vis_hh_dir + 1
+         if ((hh * (1.D0 - ff1) * (1.D0 - ff2)) .gt. 0.D0) n_vis_tot_dir = n_vis_tot_dir + 1
+
          call angle3points(rx_s,ry_s,z_s,rx_obs,ry_obs,z_obs,rx,ry,rz,dang)
          dang=pi-dang
-         
+
          if (stype .eq. 0) then
             P_dir = dabs(dcos(zenith)) / pi
             t_dir_obs  = 1.D0
@@ -807,6 +841,7 @@ program illumina
          endif
          p_eff_obs=t_dir_obs*P_dir+t_diff_obs*(dabs(dcos(zenith))/pi)
          if ((dcos(dang).gt.0.D0).and.(dang.lt.pi/2.D0)) then
+            if ((hh * (1.D0 - ff1) * (1.D0 - ff2)) .gt. 0.D0) n_contrib_dir = n_contrib_dir + 1
             ddir_obs=dsqrt((rx_obs-rx_s)*(rx_obs-rx_s)+(ry_obs-ry_s)*(ry_obs-ry_s)+(z_obs-z_s)*(z_obs-z_s))
             omega=dabs(dcos(dang))/(ddir_obs*ddir_obs)
             call transmitm(zenith,z_obs,z_s,ddir_obs,transm,tranam,tabs)
@@ -821,27 +856,34 @@ program illumina
 
       endif
    enddo
-
-   do irefl_idx=1,nrefl_act
+   do irefl_idx=1,nrefl_act ! direct component from ground reflexion
       isrc=refl_isrc(irefl_idx)
       x_s=src_x(isrc)
       y_s=src_y(isrc)
       z_s=src_z(isrc)
-      dho=(rx_obs-src_rx(isrc))**2+(ry_obs-src_ry(isrc))**2
+      x_sr=refl_x(irefl_idx)
+      y_sr=refl_y(irefl_idx)
+      rx_sr=refl_rx(irefl_idx)
+      ry_sr=refl_ry(irefl_idx)
+      z_sr=refl_z(irefl_idx)
+      dho=(rx_obs-rx_sr)**2+(ry_obs-ry_sr)**2
       if ((dho.gt.0.D0).and.(z_s.ne.z_obs)) then
-         x_sr=refl_x(irefl_idx)
-         y_sr=refl_y(irefl_idx)
-         rx_sr=refl_rx(irefl_idx)
-         ry_sr=refl_ry(irefl_idx)
-         z_sr=refl_z(irefl_idx)
+
+         ! Compte toutes les facettes candidates avant le filtre d'orientation (face avant / dos)
+         n_tot_ref = n_tot_ref + 1
+
          ! Verifier que l'observateur est du cote visible (face avant) de la facette de sol
          haut = -(rx_obs - rx_sr) * tan_inclix(x_sr, y_sr) - (ry_obs - ry_sr) * tan_incliy(x_sr, y_sr) + z_obs - z_sr
          if (haut .le. 0.D0) cycle
          irefl1=refl_irefl(irefl_idx)
-         call anglezenithal(rx_sr,ry_sr,z_sr,rx_obs,ry_obs,z_obs,zenith)
 
-         call blocking(x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,dx,dy,nbx,nby,altsol,drefle,ofill,obsH,hh,ff1,ff2)
+         call anglezenithal(rx_obs,ry_obs,z_obs,rx_sr,ry_sr,z_sr,zenith)
+         call blocking(x_obs,y_obs,z_obs,x_sr,y_sr,z_sr,dx,dy,nbx,nby,altsol,drefle,ofill,obsH,hh,ff1,ff2)
          call angle3points(rx_sr,ry_sr,z_sr,rx_obs,ry_obs,z_obs,rx,ry,rz,dang)
+
+         if (hh .gt. 0.5D0) n_vis_hh_ref = n_vis_hh_ref + 1
+         if ((hh * (1.D0 - ff1) * (1.D0 - ff2)) .gt. 0.D0) n_vis_tot_ref = n_vis_tot_ref + 1
+
          dang=pi-dang
          call cloudtrans(z_sr,z_obs,zenith,cloudt,cloudbase,cloudtop,cloudfrac,t_dir_obs,t_diff_obs)
          if (((z_obs .lt. cloudbase) .and. (z_sr .ge. cloudbase)) .or. &
@@ -849,8 +891,7 @@ program illumina
             t_diff_obs = 0.D0
          endif
          if ((dcos(dang).gt.0.D0).and.(dang.lt.pi/2.D0)) then
-         
-
+            if ((hh * (1.D0 - ff1) * (1.D0 - ff2)) .gt. 0.D0) n_contrib_ref = n_contrib_ref + 1
             ddir_obs=dsqrt((rx_obs-rx_sr)*(rx_obs-rx_sr)+(ry_obs-ry_sr)*(ry_obs-ry_sr)+(z_obs-z_sr)*(z_obs-z_sr))
             omega=dabs(dcos(dang))/(ddir_obs*ddir_obs)
             call transmitm(zenith,z_obs,z_sr,ddir_obs,transm,tranam,tabs)
@@ -864,6 +905,13 @@ program illumina
 
       endif
    enddo
+
+   write(*,*) 'Direct sources - Total / hh>0 / Vis_geom / Contrib:', &
+      n_tot_dir, n_vis_hh_dir, n_vis_tot_dir, n_contrib_dir
+   write(*,*) 'Direct reflex  - Total / hh>0 / Vis_geom / Contrib:', &
+      n_tot_ref, n_vis_hh_ref, n_vis_tot_ref, n_contrib_ref 
+   
+   
    if (verbose.ge.1) print*,' Obtrusive light calculations completed.'
    radius_2=10000.D0
    radius_3=radius_2
@@ -919,13 +967,18 @@ program illumina
          stop
       endif
       rx_c=dble(x_obs)*dx-ix*scal/2.D0
-
-      
-      
-      
       ry_c=dble(y_obs)*dx-iy*scal/2.D0
       z_c=z_obs-iz*scal/2.D0
 
+      cell_sz   = max(dx, dy)
+      n_pix_max = dble(max(1, max(nbx, nby)))
+      half_span = 0.5D0 * cell_sz * n_pix_max
+
+      ! Croissance moderee avec la taille de pixel (~30 km a 2250 m, ~52 km a 6750 m)
+      ! et plafonnee sous la demi-largeur du domaine
+      d_far_val = min(0.85D0 * half_span, max(10000.0D0, 30000.0D0 * ((cell_sz / 2250.0D0)**0.5D0)))
+      print*,'Stride distance = ',d_far_val
+      ! Boucle sur icible ...      
       do icible=1,ncible
          icloud=0.D0
          itodif1=0.D0
@@ -1056,15 +1109,49 @@ program illumina
                               elseif (do_scat3) then
                                  call zone_scat(rx_s,ry_s,z_s,rx_c,ry_c,z_c,radius_3,zondi3,ndiff3,siz3,size_0,siz_min3)
                               endif
+                              
+                              
+                              
+!test         
+if (do_scat2 .and. (ndiff2 .gt. 0)) then
+   is_cloud_c = (cloudt .ne. 0) .and. (z_obs .lt. cloudbase) .and. &
+                (cloudbase - z_c .le. 1.2D0 * iz * scal)
+   call precompute_c2_cache(x_c,y_c,z_c,x_obs,y_obs,z_obs,zondi2,ndiff2, &
+      tranam,tabs,tranaa,tranal,secdif,secdil,fdifan,fdifl,haer,hlay,dx,dy,nbx,nby, &
+      altsol,drefle,ofill,obsH,cloudt,cloudbase,cloudtop,cloudfrac,omefov,is_cloud_c, &
+      c2_valid,c2_ds2,c2_dist,c2_ux,c2_uy,c2_uz,c2_atten,c2_pdif,c2_cld_fac)
+endif         
+!endtest         
+         
+         
+                              
+                              
+                              
+                              
+                              
+                              
 
                               if (do_scat2) then
                                  idif2=0.D0
                                  icloud=0.D0
-                                 call secondscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
-                                 lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
-                                 zondi2,siz2,ndiff2,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
-                                 fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac, &
-                                 omefov,scal,portio,idif2,icloud,irefl_val,fl_cloud_exit)
+                                 
+                                 
+                                 
+                                 
+!test                                 
+call secondscat_cached(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
+  lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
+  zondi2,siz2,ndiff2,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan,fdifl,haer,hlay,dx,dy,nbx,nby, &
+  cloudt,cloudbase,cloudtop,cloudfrac,omefov,scal,portio,idif2,icloud,irefl_val,fl_cloud_exit, &
+  c2_valid,c2_ds2,c2_dist,c2_ux,c2_uy,c2_uz,c2_atten,c2_pdif,c2_cld_fac, &
+  d_far_val, 2)                               
+!endtest                                 
+                                 
+!                                 call secondscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
+!                                 lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
+!                                 zondi2,siz2,ndiff2,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
+!                                 fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac, &
+!                                 omefov,scal,portio,idif2,icloud,irefl_val,fl_cloud_exit)
                                  itoclou=itoclou+icloud
                                  src_cld(isrc)=src_cld(isrc)+icloud
                                  itodif2=itodif2+idif2
@@ -1095,7 +1182,7 @@ program illumina
                                  ry_sr=refl_ry(irefl_idx)
                                  z_sr=refl_z(irefl_idx)
                                  irefl_val=refl_irefl(irefl_idx)
-                                 if ((x_c.ne.x_sr).and.(y_c.ne.y_sr).and.(z_c.ne.z_sr)) then
+                                 if (.not.((x_c.eq.x_sr).and.(y_c.eq.y_sr).and.(z_c.eq.z_sr))) then
                                     idif1=0.D0
                                     icloud=0.D0
                                     call firstscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
@@ -1128,11 +1215,20 @@ program illumina
                                     if (do_scat2) then
                                        idif2=0.D0
                                        icloud=0.D0
-                                       call secondscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
-                                       lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
-                                       zondi2,siz2,ndiff2,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
-                                       fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac, &
-                                       omefov,scal,portio,idif2,icloud,irefl_val,fl_cloud_exit)
+!test                                       
+call secondscat_cached(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
+  lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
+  zondi2,siz2,ndiff2,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan,fdifl,haer,hlay,dx,dy,nbx,nby, &
+  cloudt,cloudbase,cloudtop,cloudfrac,omefov,scal,portio,idif2,icloud,irefl_val,fl_cloud_exit, &
+  c2_valid,c2_ds2,c2_dist,c2_ux,c2_uy,c2_uz,c2_atten,c2_pdif,c2_cld_fac, &
+  d_far_val, 2)                            
+!endtest                                       
+                                       
+!                                       call secondscat(rho,x_s,y_s,z_s,x_c,y_c,z_c,x_sr,y_sr,z_sr,x_obs,y_obs,z_obs,iz, &
+!                                       lamplu,ofill,srefl,drefle,reflsiz,obsH,altsol,inclix,incliy,pvalno,stype, &
+!                                       zondi2,siz2,ndiff2,tranam,tabs,tranaa,tranal,secdif,secdil,fdifan, &
+!                                       fdifl,haer,hlay,dx,dy,nbx,nby,cloudt,cloudbase,cloudtop,cloudfrac, &
+!                                       omefov,scal,portio,idif2,icloud,irefl_val,fl_cloud_exit)
                                        itoclou=itoclou+icloud
                                        src_cld(isrc)=src_cld(isrc)+icloud
                                        itodif2=itodif2+idif2
@@ -1311,6 +1407,11 @@ program illumina
    if (allocated(src_c1)) deallocate(src_c1, src_c2, src_c3, src_cld, src_fctcld)
    if (allocated(refl_isrc)) deallocate(refl_isrc, refl_x, refl_y, refl_rx, refl_ry, refl_z, refl_irefl)
    if (allocated(src_refl_start)) deallocate(src_refl_start, src_refl_end)
+!test
+if (allocated(c2_valid)) then
+   deallocate(c2_valid, c2_ds2, c2_dist, c2_ux, c2_uy, c2_uz, c2_atten, c2_pdif, c2_cld_fac)
+endif
+!endtest
    stop
 end
 

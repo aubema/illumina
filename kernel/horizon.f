@@ -1,5 +1,5 @@
 c=======================================================================
-c  Routine horizon (Martin Aube 2017 - Fast Exact No-Atan Loop)
+c  Routine horizon (Martin Aube 2017 - Fast No-Atan + Lazy Sqrt)
 c
 c  Determine si la lumiere est bloquee par l'horizon
 c=======================================================================
@@ -10,8 +10,8 @@ c=======================================================================
       integer x,y,nx,ny,prev_nx,prev_ny
       real*8 dx,dy,altsol(width,width),anga,pi,angaz1,ix,iy
       real*8 hcur,distc,distc_sq,posx,posy,scalef,zhoriz,z,d
-      real*8 step_x,step_y,max_x,max_y,max_slope,slope,dz_eff
-      real*8 inv_2rearth
+      real*8 step_x,step_y,max_x,max_y,max_slope,max_slope_sq
+      real*8 slope,dz_eff,inv_2rearth
 
       parameter (pi=3.141592653589793D0)
       parameter (inv_2rearth=1.D0/(2.D0*6371000.D0))
@@ -19,7 +19,7 @@ c=======================================================================
       angaz1=anga
       ix=dcos(angaz1)
       iy=dsin(angaz1)
-      scalef=dx/3.D0
+      scalef=0.5D0*min(dx,dy)
       step_x=ix*scalef
       step_y=iy*scalef
 
@@ -31,8 +31,9 @@ c=======================================================================
       zhoriz=pi
       d=dble(width)*dx*100.D0
       max_slope=-1.D30
-      prev_nx=-999
-      prev_ny=-999
+      max_slope_sq=0.D0
+      prev_nx=x
+      prev_ny=y
 
       do while ((posx.le.max_x).and.(posx.ge.dx).and.
      +(posy.le.max_y).and.(posy.ge.dy))
@@ -45,13 +46,30 @@ c=======================================================================
         prev_nx=nx
         prev_ny=ny
 
-        if ((nx.eq.x).and.(ny.eq.y)) then
+        if ((nx.lt.1).or.(nx.gt.width)) cycle
+        if ((ny.lt.1).or.(ny.gt.width)) cycle
+
+        distc_sq=(dx*dble(nx-x))**2+(dy*dble(ny-y))**2
+        if (distc_sq.le.0.D0) then
           d=0.D0
-        else
-          distc_sq=(dx*dble(nx-x))**2+(dy*dble(ny-y))**2
+          cycle
+        endif
+
+        hcur=-distc_sq*inv_2rearth
+        dz_eff=altsol(nx,ny)-hcur-z
+
+        if (max_slope.gt.0.D0) then
+          if (dz_eff.le.0.D0) cycle
+          if (dz_eff*dz_eff .le. max_slope_sq*distc_sq) cycle
           distc=dsqrt(distc_sq)
-          hcur=-distc_sq*inv_2rearth
-          dz_eff=altsol(nx,ny)-hcur-z
+          slope=dz_eff/distc
+          if (slope.gt.max_slope) then
+            max_slope=slope
+            max_slope_sq=slope*slope
+            d=distc
+          endif
+        else
+          distc=dsqrt(distc_sq)
           if (dz_eff.eq.0.D0) then
             slope=1.74532925199433D-6
           else
@@ -59,6 +77,7 @@ c=======================================================================
           endif
           if (slope.gt.max_slope) then
             max_slope=slope
+            if (max_slope.gt.0.D0) max_slope_sq=max_slope*max_slope
             d=distc
           endif
         endif
@@ -70,4 +89,3 @@ c=======================================================================
 
       return
       end
-
