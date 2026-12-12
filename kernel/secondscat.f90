@@ -46,18 +46,17 @@
 
       do is3a = 1, ndif
          c2_valid(is3a) = .false.
-
          rx_difa  = zondifa(is3a,1)
          ry_difa  = zondifa(is3a,2)
          z_difa   = zondifa(is3a,3)
          dss      = zondifa(is3a,5)
          half_siz = dsqrt(dss)
-
          if (z_difa .gt. 35000.D0) cycle
-         if ((z_obs .lt. cloudbase) .and. (z_difa .gt. cloudbase)) cycle
-         if ((z_obs .gt. cloudtop) .and. (z_difa .ge. cloudbase) .and. (z_difa .le. cloudtop)) cycle
-         if ((z_obs .gt. cloudtop) .and. (cloudfrac .ge. 100.D0) .and. (z_difa .lt. cloudbase)) cycle
-
+         if ((cloudt .ge. 1) .and. (cloudt .le. 5) .and. (cloudfrac .gt. 0.D0)) then
+            if ((z_obs .lt. cloudbase) .and. (z_difa .gt. cloudbase)) cycle
+            if ((z_obs .gt. cloudtop) .and. (z_difa .ge. cloudbase) .and. (z_difa .le. cloudtop)) cycle
+            if ((z_obs .gt. cloudtop) .and. (cloudfrac .ge. 100.D0) .and. (z_difa .lt. cloudbase)) cycle
+         endif
          ida = max(1, min(width, idnint(rx_difa/dx)))
          jda = max(1, min(width, idnint(ry_difa/dy)))
          if (z_difa - half_siz .le. altsol(ida,jda)) cycle
@@ -141,39 +140,30 @@
       real*8 c2_ds2(*),c2_dist(*),c2_ux(*),c2_uy(*),c2_uz(*)
       real*8 c2_atten(*),c2_pdif(*),c2_cld_fac(*)
       common /terrain_bounds/ z_max_terr
-      
       real*8 cell_max, relief_ref
       real*8 rx0, ry0, z0, dist_seg, up_margin
-      
       cell_max   = max(dx, dy)
       relief_ref = max(0.D0, z_max_terr)      
       up_margin  = max(200.D0, min(2000.D0, 0.25D0 * cell_max + 0.05D0 * relief_ref))
-
-      
-      
       un        = 1.D0
       rad2deg   = 180.D0 / pi
       min_dist2 = 100.D0
       d_far2    = d_far * d_far
-
       rx_s   = dble(x_s) * dx
       ry_s   = dble(y_s) * dy
       rx_c   = dble(x_c) * dx
       ry_c   = dble(y_c) * dy
       rx_obs = dble(x_obs) * dx
       ry_obs = dble(y_obs) * dy
-
       icloud = 0.D0
       idift  = 0.D0
       irefl  = 0.D0
-
       if (rho .eq. 1) then
          irefl = irefl_in
          if (irefl .le. 0.D0) return
          rx_sr = dble(x_sr) * dx
          ry_sr = dble(y_sr) * dy
       endif
-
       if (rho .eq. 0) then
          is_cloud = (cloudt .ne. 0) .and. (z_obs .lt. cloudbase) .and. (z_s .lt. cloudbase) .and. &
                     (cloudbase - z_c .le. 1.2D0 * iz * scal)
@@ -181,16 +171,13 @@
          is_cloud = (cloudt .ne. 0) .and. (z_obs .lt. cloudbase) .and. (z_sr .lt. cloudbase) .and. &
                     (cloudbase - z_c .le. 1.2D0 * iz * scal)
       endif
-
       is3a = 1
       do while (is3a .le. ndif)
          step_cur = 1
-
          if (.not. c2_valid(is3a)) then
             is3a = is3a + 1
             cycle
          endif
-
          ds2 = c2_ds2(is3a)
          rx_difa  = zondifa(is3a,1)
          ry_difa  = zondifa(is3a,2)
@@ -198,14 +185,11 @@
          vol_a    = zondifa(is3a,4)
          dss      = zondifa(is3a,5)
          half_siz = dsqrt(dss)
-
          if ((ds2 .lt. dss) .or. (ds2 .lt. min_dist2)) then
             is3a = is3a + 1
             cycle
          endif
-
          ds3 = (rx_s - rx_difa)**2 + (ry_s - ry_difa)**2 + (z_s - z_difa)**2
-
          ! Distance de reference pour le seuil longue distance (source->voxel ou voxel->cible)
          if (rho .eq. 0) then
             dist_ref2 = max(ds3, ds2)
@@ -213,7 +197,6 @@
             ds1 = (rx_sr - rx_difa)**2 + (ry_sr - ry_difa)**2 + (z_sr - z_difa)**2
             dist_ref2 = max(ds1, ds2)
          endif
-
          if ((stride_far .gt. 1) .and. (d_far .gt. 0.D0) .and. (dist_ref2 .gt. d_far2)) then
             next_is3a = is3a + stride_far
             if (next_is3a .le. ndif) then
@@ -223,17 +206,14 @@
                step_cur = max(1, rem_span)
             endif
          endif
-
          vol_eff = vol_a * dble(step_cur)
          ida = max(1, min(width, idnint(rx_difa/dx)))
          jda = max(1, min(width, idnint(ry_difa/dy)))
-
          if (rho .eq. 0) then
             if ((ds3 .lt. dss) .or. (ds3 .lt. min_dist2)) then
                is3a = is3a + step_cur
                cycle
             endif
-
             rx0 = rx_s
             ry0 = ry_s
             z0  = z_s
@@ -253,17 +233,14 @@
                   cycle
                endif
             endif
-
             distd  = dsqrt(ds3)
             ux_in  = (rx_difa - rx_s) / distd
             uy_in  = (ry_difa - ry_s) / distd
             uz_in  = (z_difa  - z_s)  / distd
-            zenith = dacos(max(-1.D0, min(1.D0, uz_in)))
-
+            zenith = dacos(max(-1.D0, min(1.D0, uz_in))) ! zenithal angle from source to scattering cell A
             call transmitm(zenith,z_s,z_difa,distd,transm,tranam,tabs)
             call transmita(zenith,z_s,z_difa,distd,haer,transa,tranaa)
             call transmita(zenith,z_s,z_difa,distd,hlay,transl,tranal)
-
             omega = 1.D0 / ds3
             if (stype .eq. 0) then
                p_eff = dabs(uz_in) / pi
@@ -285,12 +262,10 @@
                is3a = is3a + step_cur
                cycle
             endif
-
             if ((ds1 .lt. dss) .or. (ds1 .lt. min_dist2) .or. (ds3 .lt. dss)) then
                is3a = is3a + step_cur
                cycle
             endif
-
             rx0 = rx_sr
             ry0 = ry_sr
             z0  = z_sr
@@ -310,17 +285,14 @@
                   cycle
                endif
             endif
-
             distd  = dsqrt(ds1)
             ux_in  = (rx_difa - rx_sr) / distd
             uy_in  = (ry_difa - ry_sr) / distd
             uz_in  = (z_difa  - z_sr)  / distd
             zenith = dacos(max(-1.D0, min(1.D0, uz_in)))
-
             call transmitm(zenith,z_sr,z_difa,distd,transm,tranam,tabs)
             call transmita(zenith,z_sr,z_difa,distd,haer,transa,tranaa)
             call transmita(zenith,z_sr,z_difa,distd,hlay,transl,tranal)
-
             call cloudtrans(z_sr,z_difa,zenith,cloudt,cloudbase,cloudtop,cloudfrac,t_dir,t_diff)
             if (((z_obs .lt. cloudbase) .and. (z_sr .ge. cloudbase)) .or. &
                 ((z_obs .gt. cloudtop) .and. (z_sr .le. cloudtop))) then
@@ -329,12 +301,10 @@
             omega = 1.D0 / ds1
             flux  = irefl * (t_dir + t_diff) * omega * transm * transa * transl * block_fac
          endif
-
          if (flux .le. 0.D0) then
             is3a = is3a + step_cur
             cycle
          endif
-
          cos_ang = max(-1.D0, min(1.D0, ux_in * c2_ux(is3a) + uy_in * c2_uy(is3a) + uz_in * c2_uz(is3a)))
          angdif  = dacos(cos_ang)
          call diffusion(angdif,tranam,tranaa,tranal,un,secdif,secdil,fdifan,fdifl,haer,hlay,pdif,z_difa)
@@ -343,16 +313,12 @@
             is3a = is3a + step_cur
             cycle
          endif
-
          flux_c = idif * c2_atten(is3a)
          idift  = idift + flux_c * c2_pdif(is3a) * scal * portio
-
          if (is_cloud) then
             icloud = icloud + (flux_c * ds2) * c2_cld_fac(is3a)
          endif
-
          is3a = is3a + step_cur
       enddo
-
       return
       end

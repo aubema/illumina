@@ -11,26 +11,20 @@ c=======================================================================
       real*8 dho,dho_sq,dz,angazi,zhoriz,dh,obsH(width,width),azen
       real*8 pi,two_pi,cot_pi8,h_obs1,h_obs2
       integer nbx,nby,x_1,x_2,y_1,y_2
-
       parameter (pi=3.141592653589793D0)
       parameter (two_pi=2.D0*pi)
       parameter (cot_pi8=2.414213562373095D0)
-
       ff1=0.D0
       ff2=0.D0
       hh=1.D0
-
       rx_1=dble(x_1)*dx
       ry_1=dble(y_1)*dy
       rx_2=dble(x_2)*dx
       ry_2=dble(y_2)*dy
-
       dho_sq=(rx_2-rx_1)*(rx_2-rx_1)+(ry_2-ry_1)*(ry_2-ry_1)
       if (dho_sq.le.0.D0) return
-
       dho=dsqrt(dho_sq)
       dz=z_2-z_1
-
 c 1. Sub-grid obstacles at point 1
       if ((x_1.ge.1).and.(x_1.le.nbx).and.(y_1.ge.1).and.
      +(y_1.le.nby)) then
@@ -45,7 +39,6 @@ c 1. Sub-grid obstacles at point 1
           endif
         endif
       endif
-
 c 2. Sub-grid obstacles at point 2
       if ((x_2.ge.1).and.(x_2.le.nbx).and.(y_2.ge.1).and.
      +(y_2.le.nby)) then
@@ -60,7 +53,6 @@ c 2. Sub-grid obstacles at point 2
           endif
         endif
       endif
-
 c 3. Terrain horizon blocking (azen > pi/8 <=> dz < dho * cot(pi/8))
       if (dz.lt.dho*cot_pi8) then
         if (dz.ne.0.D0) then
@@ -78,7 +70,5 @@ c 3. Terrain horizon blocking (azen > pi/8 <=> dz < dho * cot(pi/8))
           hh=0.D0
         endif
       endif
-
       return
       end
-

@@ -76,11 +76,14 @@
          ry_difa = zondif(iv, 2)
          z_difa  = zondif(iv, 3)
          if (z_difa .gt. 35000.D0) cycle
-         if ((z_obs .lt. cloudbase) .and. (z_difa .gt. cloudbase)) cycle
-         if ((z_obs .gt. cloudtop) .and. (z_difa .ge. cloudbase) .and. (z_difa .le. cloudtop)) cycle
-         if ((z_obs .gt. cloudtop) .and. (cloudfrac .ge. 100.D0) .and. (z_difa .lt. cloudbase)) cycle
+         if ((cloudt .ge. 1) .and. (cloudt .le. 5) .and. (cloudfrac .gt. 0.D0)) then
+            if ((z_obs .lt. cloudbase) .and. (z_difa .gt. cloudbase)) cycle
+            if ((z_obs .gt. cloudtop) .and. (z_difa .ge. cloudbase) .and. (z_difa .le. cloudtop)) cycle
+            if ((z_obs .gt. cloudtop) .and. (cloudfrac .ge. 100.D0) .and. (z_difa .lt. cloudbase)) cycle
+         endif
 
          ida = max(1, min(width, idnint(rx_difa / dx)))
+
          jda = max(1, min(width, idnint(ry_difa / dy)))
          if (z_difa - dsqrt(zondif(iv, 5)) .le. altsol(ida, jda)) cycle
 
