@@ -23,6 +23,8 @@
 ! **    cd git                                                                                                        **
 ! **    git clone https://github.com/aubema/illumina.git                                                              **
 ! **    cd illumina                                                                                                   **
+! **    git checkout v3                                                                                               **
+! **                                                                                                                  **
 ! **                                                                                                                  **
 ! ** To compile:                                                                                                      **
 ! **    cd git/illumina                                                                                               **
@@ -38,11 +40,11 @@
 ! **    - Sub-grid obstacles considered (with the mean free path of light toward ground, mean obstacle height, and    **
 ! **      obstacles transparency (filling factor)                                                                     **
 ! **    - Molecules and aerosol optics (phase function, scattering probability, aerosol and molecular absorption)     **
-! **    - Exponential concentrations vertical profile                                                                 **
+! **    - Exponential concentrations vertical profiles                                                                **
 ! **    - Accounting for heterogeneity luminaires number, luminaires heights, luminaire spectrum,                     **
 ! **      angular photometry, obstacle properties                                                                     **
 ! **    - Wavelength dependant                                                                                        **
-! **    - Cloud models (type and cloud base and top height)                                                           **
+! **    - Cloud models (type, cloud base and top height)                                                              **
 ! **    - light scattered, reflected and transmitted (ballistic and diffuse)                                          **
 ! **    - Support direct observation of a source                                                                      **
 ! **    - Direct observation of the ground is implemented                                                             **
