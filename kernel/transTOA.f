@@ -1,37 +1,44 @@
-c calculation of the total vertical transmittance of the atmosphere
-c (aerosols and molecules separately
+c=======================================================================
+c  Routine transtoa (Transmittance verticale totale au sommet TOA)
+c  Calcule separement les transmittances verticales depuis le niveau de
+c  la mer jusqu'au sommet de l'atmosphere pour :
+c    - tranam : diffusion moleculaire Rayleigh (Bodhaine et al., 1999)
+c    - tabs   : absorption moleculaire dans la bande bandw (molabs.f)
+c    - tranaa : premiere couche d'aerosols (epaisseur optique taua)
+c    - tranal : seconde couche d'aerosols (epaisseur optique layaod)
 c
-c pour utilisation avec Illumina
-c-----------------------------------------------------------------------
-c
-c    Copyright (C) 2021  Martin Aube
-c
-c    This program is free software: you can redistribute it and/or modify
-c    it under the terms of the GNU General Public License as published by
-c    the Free Software Foundation, either version 3 of the License, or
-c    (at your option) any later version.
-c
-c    This program is distributed in the hope that it will be useful,
-c    but WITHOUT ANY WARRANTY; without even the implied warranty of
-c    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-c    GNU General Public License for more details.
-c
-c    You should have received a copy of the GNU General Public License
-c    along with this program.  If not, see <http://www.gnu.org/licenses/>.
-c
-c    Contact: martin.aube@cegepsherbrooke.qc.ca
+c  Copyright (C) 2021 Martin Aube - GNU General Public License v3
+c  Contact: martin.aube@cegepsherbrooke.qc.ca
+c=======================================================================
+      subroutine transtoa(lambm,bandw,taua,layaod,pressi,tranam,tranaa,
+     +tranal,tabs)
+      implicit none
 
-      subroutine transtoa(lambm,bandw,taua,layaod,pressi,tranam,tranaa
-     +,tranal,tabs)
-      real*8 m,lambm,taua,pressi,tranam,tranaa,tranal,layaod,tabs
-      real*8 bandw
-      m=(pressi/101.325)
-c  transmittance taken from Bodhaine et al. (1999)
-      tranam=dexp(-1.*m*0.0021520*(1.0455996-341.29061*(lambm/1000.)**
-     +-2.-0.90230850*(lambm/1000.)**2.)/(1.+0.0027059889*(lambm/1000.)
-     +**-2.-85.968563*(lambm/1000.)**2.))
+c     Arguments d'entree : longueur d'onde (nm), bande (nm), AOD, pression
+      real*8 lambm,bandw,taua,layaod,pressi
+
+c     Arguments de sortie : transmittances verticales au TOA
+      real*8 tranam,tranaa,tranal,tabs
+
+c     Variables locales : masse d'air relative m et longueur d'onde en um
+      real*8 m,lam_um
+
+c     Rapport de pression atmospherique par rapport a 101.325 kPa
+      m      = pressi/101.325D0
+      lam_um = lambm/1000.D0
+
+c     Section efficace de diffusion Rayleigh selon Bodhaine et al. (1999)
+      tranam = dexp(-1.D0*m*0.0021520D0*(1.0455996D0
+     +         -341.29061D0*(lam_um**(-2))-0.90230850D0*(lam_um**2))
+     +         /(1.D0+0.0027059889D0*(lam_um**(-2))
+     +         -85.968563D0*(lam_um**2)))
+
+c     Absorption moleculaire (ozone, O2, H2O...) et extinction aerosolaire
       call molabs(lambm,bandw,tabs)
-      tranaa=dexp(-1.*taua)
-      tranal=dexp(-1.*layaod)
+      tranaa = dexp(-1.D0*taua)
+      tranal = dexp(-1.D0*layaod)
+
       return
       end
+
+
