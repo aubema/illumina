@@ -986,7 +986,7 @@ program illumina
       n_pix_max   = dble(max(1, max(nbx, nby)))
       half_span   = 0.5D0 * cell_sz * n_pix_max
       d_far_val   = min(0.85D0 * half_span, max(10000.0D0, 30000.0D0 * ((cell_sz / 2250.0D0)**0.5D0)))
-      stride_step = 1
+      stride_step = 2
       print*, 'Stride distance = ', d_far_val
       print*, 'Stride step = ', stride_step
 
