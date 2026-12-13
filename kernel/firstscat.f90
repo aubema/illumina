@@ -3,7 +3,7 @@
 ! Calcul de la 1re diffusion atmospherique (Source S ou facette sr -> Voxel cible C -> Observateur)
 ! ainsi que de la reflexion directe sous la base du nuage (icloud) lorsque la ligne de visee approche cloudbase.
 ! ======================================================================================================================
-subroutine firstscat(rho, x_s, y_s, z_s, x_c, y_c, z_c, x_sr, y_sr, z_sr, x_obs, y_obs, z_obs, iz, &
+subroutine firstscat(rho, x_s, y_s, z_s, x_c, y_c,rx_c,ry_c, z_c, x_sr, y_sr, z_sr, x_obs, y_obs, z_obs, iz, &
                      lamplu, ofill, srefl, drefle, reflsiz, obsH, altsol, inclix, incliy, pvalno, stype, &
                      tranam, tabs, tranaa, tranal, secdif, secdil, fdifan, fdifl, haer, hlay, &
                      dx, dy, nbx, nby, cloudt, cloudbase, cloudtop, cloudfrac, &
@@ -47,8 +47,6 @@ subroutine firstscat(rho, x_s, y_s, z_s, x_c, y_c, z_c, x_sr, y_sr, z_sr, x_obs,
    ! Coordonnees metriques de la source S, du voxel cible C et de l'observateur
    rx_s   = dble(x_s) * dx
    ry_s   = dble(y_s) * dy
-   rx_c   = dble(x_c) * dx
-   ry_c   = dble(y_c) * dy
    rx_obs = dble(x_obs) * dx
    ry_obs = dble(y_obs) * dy
 

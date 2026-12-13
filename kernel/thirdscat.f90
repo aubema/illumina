@@ -6,7 +6,7 @@
 !   2. Precalcul O(N) des flux entrants (S/sr -> A) et des gains sortants (B -> C -> Obs).
 !   3. Double boucle O(N^2) sur les paires de voxels (A, B) avec court-circuit topographique et produits scalaires.
 ! ======================================================================================================================
-subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, z_c, x_sr, y_sr, z_sr, x_obs, y_obs, z_obs, iz, &
+subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, z_sr, x_obs, y_obs, z_obs, iz, &
                      lamplu, ofill, srefl, drefle, reflsiz, obsH, altsol, inclix, incliy, pvalno, stype, &
                      zondif, siz, ndif, tranam, tabs, tranaa, tranal, secdif, secdil, &
                      fdifan, fdifl, haer, hlay, dx, dy, nbx, nby, cloudt, cloudbase, cloudtop, cloudfrac, &
@@ -21,7 +21,7 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, z_c, x_sr, y_sr, z_sr, x_obs,
 
    ! Arguments d'entree : mode (rho=0 source directe, rho=1 reflexion sol), geometrie, grilles et optique
    integer rho, x_s, y_s, x_c, y_c, x_sr, y_sr, ndif, stype, cloudt, x_obs, y_obs, nbx, nby
-   real*8 z_s, z_c, z_sr, lamplu(width, width, nzon), zondif(3000000, 5), siz
+   real*8 rx_c, ry_c, z_s, z_c, z_sr, lamplu(width, width, nzon), zondif(3000000, 5), siz
    real*8 tranam, tranaa, tranal, secdif, secdil, haer, hlay, dx, dy
    real*8 cloudbase, cloudtop, cloudfrac, ofill(width, width), drefle(width, width), obsH(width, width)
    real*8 altsol(width, width), fdifan(181), fdifl(181), pvalno(181, nzon)
@@ -34,7 +34,7 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, z_c, x_sr, y_sr, z_sr, x_obs,
    ! Variables locales et tableaux compacts de voxels valides (1..nvalid)
    integer is3a, is3b, jda, jdb, ida, idb, anglez, nvalid, iv
    real*8 un, pdif, omega, hh, ff1, ff2, zenith, rx_difa, ry_difa, rx_difb, ry_difb, z_difa, z_difb
-   real*8 idif, rx_sr, ry_sr, rx_s, ry_s, rx_c, ry_c, distd, transm, tabs, transa
+   real*8 idif, rx_sr, ry_sr, rx_s, ry_s, distd, transm, tabs, transa
    real*8 transl, P_dif, angdif, irefl, rcloud, doc2, azcl1, azcl2
    real*8 rad2deg, t_dir, t_diff, p_eff, min_dist2, z_max_terr
    real*8 ds1_sq, ds2_sq, ds3_sq, ds4_sq, block_fac, flux_b, fl_b_to_c
@@ -53,8 +53,6 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, z_c, x_sr, y_sr, z_sr, x_obs,
 
    rx_s   = dble(x_s) * dx
    ry_s   = dble(y_s) * dy
-   rx_c   = dble(x_c) * dx
-   ry_c   = dble(y_c) * dy
    rx_obs = dble(x_obs) * dx
    ry_obs = dble(y_obs) * dy
 

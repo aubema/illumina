@@ -3,7 +3,7 @@
 ! Precalcul du troncon Voxel diffuseur A -> Voxel cible C -> Observateur (invariant sur les sources S et facettes sr).
 ! Evalue la visibilite topographique, la transmittance atmospherique/nuageuse et la fonction de phase de 2e diffusion.
 ! ======================================================================================================================
-subroutine precompute_c2_cache(x_c, y_c, z_c, x_obs, y_obs, z_obs, zondifa, ndif, &
+subroutine precompute_c2_cache(x_c, y_c, rx_c, ry_c, z_c, x_obs, y_obs, z_obs, zondifa, ndif, &
                                tranam, tabs, tranaa, tranal, secdif, secdil, fdifan, fdifl, haer, hlay, &
                                dx, dy, nbx, nby, altsol, drefle, ofill, obsH, &
                                cloudt, cloudbase, cloudtop, cloudfrac, omefov, is_cloud, &
@@ -18,7 +18,7 @@ subroutine precompute_c2_cache(x_c, y_c, z_c, x_obs, y_obs, z_obs, zondifa, ndif
 
    ! Arguments d'entree : indices, altitudes, grilles et parametres optiques
    integer x_c, y_c, x_obs, y_obs, nbx, nby, ndif, cloudt
-   real*8 z_c, z_obs, zondifa(3000000, 5), dx, dy, cloudbase, cloudtop, cloudfrac, omefov
+   real*8 rx_c, ry_c, z_c, z_obs, zondifa(3000000, 5), dx, dy, cloudbase, cloudtop, cloudfrac, omefov
    real*8 altsol(width, width), drefle(width, width), ofill(width, width), obsH(width, width)
    real*8 fdifan(181), fdifl(181), tranam, tabs, tranaa, tranal, secdif, secdil, haer, hlay
    logical is_cloud
@@ -30,7 +30,7 @@ subroutine precompute_c2_cache(x_c, y_c, z_c, x_obs, y_obs, z_obs, zondifa, ndif
 
    ! Variables locales de geometrie et de transfert radiatif
    integer is3a, ida, jda
-   real*8 rx_c, ry_c, rx_obs, ry_obs, doc2, d_co, ux_co, uy_co, uz_co, azcl1
+   real*8 rx_obs, ry_obs, doc2, d_co, ux_co, uy_co, uz_co, azcl1
    real*8 rx_difa, ry_difa, z_difa, dss, half_siz, ds2, dist_ac
    real*8 ux_ac, uy_ac, uz_ac, hh, ff1, ff2, block_fac, zenith_ac
    real*8 transm, transa, transl, t_dir, t_diff, cos_ang2, angdif2, pdif2, rcloud, azcl2
@@ -38,8 +38,6 @@ subroutine precompute_c2_cache(x_c, y_c, z_c, x_obs, y_obs, z_obs, zondifa, ndif
    common /terrain_bounds/ z_max_terr
 
    ! Coordonnees metriques du voxel cible C et de l'observateur
-   rx_c   = dble(x_c) * dx
-   ry_c   = dble(y_c) * dy
    rx_obs = dble(x_obs) * dx
    ry_obs = dble(y_obs) * dy
 
@@ -142,7 +140,7 @@ end subroutine precompute_c2_cache
 ! Calcul de la 2e diffusion (Source S ou facette sr -> Voxel A -> Voxel cible C -> Observateur) en exploitant
 ! le cache precalcule (A -> C -> Obs) et un saut adaptatif (stride_far) au-dela de la distance d_far.
 ! ======================================================================================================================
-subroutine secondscat_cached(rho, x_s, y_s, z_s, x_c, y_c, z_c, x_sr, y_sr, z_sr, x_obs, y_obs, z_obs, iz, &
+subroutine secondscat_cached(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, z_sr, x_obs, y_obs, z_obs, iz, &
                              lamplu, ofill, srefl, drefle, reflsiz, obsH, altsol, inclix, incliy, pvalno, stype, &
                              zondifa, siz, ndif, tranam, tabs, tranaa, tranal, secdif, secdil, fdifan, fdifl, &
                              haer, hlay, dx, dy, nbx, nby, cloudt, cloudbase, cloudtop, cloudfrac, &
@@ -160,7 +158,7 @@ subroutine secondscat_cached(rho, x_s, y_s, z_s, x_c, y_c, z_c, x_sr, y_sr, z_sr
    ! Arguments d'entree : mode (rho=0 source directe, rho=1 reflexion sol), coordonnees, grilles et optique
    integer rho, x_s, y_s, x_c, y_c, x_sr, y_sr, stype, ndif, cloudt
    integer x_obs, y_obs, nbx, nby, stride_far
-   real*8 z_s, z_c, z_sr, lamplu(width, width, nzon), zondifa(3000000, 5)
+   real*8 rx_c, ry_c, z_s, z_c, z_sr, lamplu(width, width, nzon), zondifa(3000000, 5)
    real*8 haer, hlay, dx, dy, cloudbase, cloudtop, cloudfrac
    real*8 ofill(width, width), drefle(width, width), obsH(width, width), altsol(width, width)
    real*8 fdifan(181), fdifl(181), pvalno(181, nzon)
@@ -179,7 +177,7 @@ subroutine secondscat_cached(rho, x_s, y_s, z_s, x_c, y_c, z_c, x_sr, y_sr, z_sr
    ! Variables locales de calcul geometrique et radiatif
    integer anglez, is3a, ida, jda, step_cur, next_is3a, rem_span
    real*8 vol_a, vol_eff, half_siz, un, rx_difa, ry_difa, z_difa
-   real*8 rx_sr, ry_sr, rx_s, ry_s, rx_c, ry_c, dss, ds1, ds2, ds3, angdif
+   real*8 rx_sr, ry_sr, rx_s, ry_s, dss, ds1, ds2, ds3, angdif
    real*8 zenith, idif, flux, pdif, irefl, omega, hh, ff1, ff2, distd, transm, tabs, transa
    real*8 transl, P_dif, rad2deg, block_fac, t_dir, t_diff, p_eff, min_dist2, z_max_terr
    real*8 ux_in, uy_in, uz_in, cos_ang, flux_c, d_far2, dist_ref2
@@ -198,8 +196,6 @@ subroutine secondscat_cached(rho, x_s, y_s, z_s, x_c, y_c, z_c, x_sr, y_sr, z_sr
 
    rx_s   = dble(x_s) * dx
    ry_s   = dble(y_s) * dy
-   rx_c   = dble(x_c) * dx
-   ry_c   = dble(y_c) * dy
    rx_obs = dble(x_obs) * dx
    ry_obs = dble(y_obs) * dy
 

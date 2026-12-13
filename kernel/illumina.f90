@@ -926,7 +926,6 @@ program illumina
                   ome_fov_dir = max(1.D-15, 4.D0 * pi * dsin(0.5D0 * dfov_eff)**2)
                   flrefl      = (irefl1 * frac_pix) * t_dir_obs * omega * transa * transm * transl * hh * &
                                 (1.D0 - ff1) * (1.D0 - ff2) / ome_fov_dir
-
                   rdirect     = rdirect + flrefl
                   contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + flrefl * omefov * pi * (diamobj / 2.D0)**2
                endif
@@ -1121,11 +1120,12 @@ program illumina
                            irefl_val = 0.D0
                            idif1     = 0.D0
                            icloud    = 0.D0
-                           call firstscat(rho, x_s, y_s, z_s, x_c, y_c, z_c, x_sr, y_sr, z_sr, x_obs, y_obs, z_obs, iz, &
-                                lamplu, ofill, srefl, drefle, reflsiz, obsH, altsol, inclix, incliy, pvalno, stype, &
-                                tranam, tabs, tranaa, tranal, secdif, secdil, fdifan, fdifl, haer, hlay, dx, dy, nbx, nby, &
-                                cloudt, cloudbase, cloudtop, cloudfrac, omefov, scal, portio, idif1, icloud, irefl_val, &
-                                fl_cloud_exit)
+call firstscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, z_sr, &
+     x_obs, y_obs, z_obs, iz, lamplu, ofill, srefl, drefle, reflsiz, obsH, &
+     altsol, inclix, incliy, pvalno, stype, tranam, tabs, tranaa, tranal, &
+     secdif, secdil, fdifan, fdifl, haer, hlay, dx, dy, nbx, nby, cloudt, &
+     cloudbase, cloudtop, cloudfrac, omefov, scal, portio, idif1, icloud, &
+     irefl_val, fl_cloud_exit)
                            itoclou       = itoclou + icloud
                            src_cld(isrc) = src_cld(isrc) + icloud
                            itodif1       = itodif1 + idif1
@@ -1148,21 +1148,23 @@ program illumina
                            if (do_scat2 .and. (ndiff2 .gt. 0)) then
                               is_cloud_c = (cloudt .ne. 0) .and. (z_obs .lt. cloudbase) .and. &
                                            (cloudbase - z_c .le. 1.2D0 * iz * scal)
-                              call precompute_c2_cache(x_c, y_c, z_c, x_obs, y_obs, z_obs, zondi2, ndiff2, &
-                                   tranam, tabs, tranaa, tranal, secdif, secdil, fdifan, fdifl, haer, hlay, dx, dy, nbx, nby, &
-                                   altsol, drefle, ofill, obsH, cloudt, cloudbase, cloudtop, cloudfrac, omefov, is_cloud_c, &
-                                   c2_valid, c2_ds2, c2_dist, c2_ux, c2_uy, c2_uz, c2_atten, c2_pdif, c2_cld_fac)
+                              call precompute_c2_cache(x_c, y_c, rx_c, ry_c, z_c, x_obs, y_obs, z_obs, zondi2, ndiff2, &
+     tranam, tabs, tranaa, tranal, secdif, secdil, fdifan, fdifl, haer, hlay, &
+     dx, dy, nbx, nby, altsol, drefle, ofill, obsH, &
+     cloudt, cloudbase, cloudtop, cloudfrac, omefov, is_cloud_c, &
+     c2_valid, c2_ds2, c2_dist, c2_ux, c2_uy, c2_uz, c2_atten, c2_pdif, c2_cld_fac)
                            endif
 
                            if (do_scat2) then
                               idif2  = 0.D0
                               icloud = 0.D0
-                              call secondscat_cached(rho, x_s, y_s, z_s, x_c, y_c, z_c, x_sr, y_sr, z_sr, x_obs, y_obs, z_obs, iz, &
-                                   lamplu, ofill, srefl, drefle, reflsiz, obsH, altsol, inclix, incliy, pvalno, stype, &
-                                   zondi2, siz2, ndiff2, tranam, tabs, tranaa, tranal, secdif, secdil, fdifan, fdifl, haer, hlay, &
-                                   dx, dy, nbx, nby, cloudt, cloudbase, cloudtop, cloudfrac, omefov, scal, portio, idif2, icloud, &
-                                   irefl_val, fl_cloud_exit, c2_valid, c2_ds2, c2_dist, c2_ux, c2_uy, c2_uz, c2_atten, c2_pdif, &
-                                   c2_cld_fac, d_far_val, stride_step)
+                              call secondscat_cached(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, z_sr, &
+     x_obs, y_obs, z_obs, iz, lamplu, ofill, srefl, drefle, reflsiz, obsH, &
+     altsol, inclix, incliy, pvalno, stype, zondi2, siz2, ndiff2, tranam, tabs, &
+     tranaa, tranal, secdif, secdil, fdifan, fdifl, haer, hlay, dx, dy, nbx, nby, &
+     cloudt, cloudbase, cloudtop, cloudfrac, omefov, scal, portio, idif2, icloud, &
+     irefl_val, fl_cloud_exit, c2_valid, c2_ds2, c2_dist, c2_ux, c2_uy, c2_uz, &
+     c2_atten, c2_pdif, c2_cld_fac, d_far_val, stride_step)
                               itoclou       = itoclou + icloud
                               src_cld(isrc) = src_cld(isrc) + icloud
                               itodif2       = itodif2 + idif2
@@ -1172,11 +1174,12 @@ program illumina
                            if (do_scat3) then
                               idif3  = 0.D0
                               icloud = 0.D0
-                              call thirdscat(rho, x_s, y_s, z_s, x_c, y_c, z_c, x_sr, y_sr, z_sr, x_obs, y_obs, z_obs, iz, &
-                                   lamplu, ofill, srefl, drefle, reflsiz, obsH, altsol, inclix, incliy, pvalno, stype, &
-                                   zondi3, siz3, ndiff3, tranam, tabs, tranaa, tranal, secdif, secdil, fdifan, &
-                                   fdifl, haer, hlay, dx, dy, nbx, nby, cloudt, cloudbase, cloudtop, cloudfrac, &
-                                   omefov, scal, portio, idif3, icloud, irefl_val, fl_cloud_exit)
+                              call thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, z_sr, &
+     x_obs, y_obs, z_obs, iz, lamplu, ofill, srefl, drefle, reflsiz, obsH, &
+     altsol, inclix, incliy, pvalno, stype, zondi3, siz3, ndiff3, tranam, tabs, &
+     tranaa, tranal, secdif, secdil, fdifan, fdifl, haer, hlay, dx, dy, nbx, nby, &
+     cloudt, cloudbase, cloudtop, cloudfrac, omefov, scal, portio, idif3, icloud, &
+     irefl_val, fl_cloud_exit)
                               itoclou       = itoclou + icloud
                               src_cld(isrc) = src_cld(isrc) + icloud
                               itodif3       = itodif3 + idif3
@@ -1196,11 +1199,13 @@ program illumina
                               if (.not. ((x_c .eq. x_sr) .and. (y_c .eq. y_sr) .and. (z_c .eq. z_sr))) then
                                  idif1  = 0.D0
                                  icloud = 0.D0
-                                 call firstscat(rho, x_s, y_s, z_s, x_c, y_c, z_c, x_sr, y_sr, z_sr, x_obs, y_obs, z_obs, iz, &
-                                      lamplu, ofill, srefl, drefle, reflsiz, obsH, altsol, inclix, incliy, pvalno, stype, &
-                                      tranam, tabs, tranaa, tranal, secdif, secdil, fdifan, fdifl, haer, hlay, dx, dy, nbx, nby, &
-                                      cloudt, cloudbase, cloudtop, cloudfrac, omefov, scal, portio, idif1, icloud, irefl_val, &
-                                      fl_cloud_exit)
+! Pour rho = 0 et rho = 1 :
+call firstscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, z_sr, &
+     x_obs, y_obs, z_obs, iz, lamplu, ofill, srefl, drefle, reflsiz, obsH, &
+     altsol, inclix, incliy, pvalno, stype, tranam, tabs, tranaa, tranal, &
+     secdif, secdil, fdifan, fdifl, haer, hlay, dx, dy, nbx, nby, cloudt, &
+     cloudbase, cloudtop, cloudfrac, omefov, scal, portio, idif1, icloud, &
+     irefl_val, fl_cloud_exit)
                                  itoclou       = itoclou + icloud
                                  src_cld(isrc) = src_cld(isrc) + icloud
                                  itodif1       = itodif1 + idif1
@@ -1227,12 +1232,13 @@ program illumina
                                  if (do_scat2) then
                                     idif2  = 0.D0
                                     icloud = 0.D0
-                                    call secondscat_cached(rho, x_s, y_s, z_s, x_c, y_c, z_c, x_sr, y_sr, z_sr, x_obs, y_obs, &
-                                          z_obs, iz, lamplu, ofill, srefl, drefle, reflsiz, obsH, altsol, inclix, incliy,  &
-                                         pvalno, stype,zondi2, siz2, ndiff2, tranam, tabs, tranaa, tranal, secdif, secdil,  &
-                                         fdifan, fdifl, haer, hlay, dx, dy, nbx, nby, cloudt, cloudbase, cloudtop, cloudfrac,  &
-                                         omefov, scal, portio, idif2, icloud, irefl_val, fl_cloud_exit, c2_valid, c2_ds2,  &
-                                         c2_dist, c2_ux, c2_uy, c2_uz, c2_atten, c2_pdif,c2_cld_fac, d_far_val, stride_step)
+                                    call secondscat_cached(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, z_sr, &
+     x_obs, y_obs, z_obs, iz, lamplu, ofill, srefl, drefle, reflsiz, obsH, &
+     altsol, inclix, incliy, pvalno, stype, zondi2, siz2, ndiff2, tranam, tabs, &
+     tranaa, tranal, secdif, secdil, fdifan, fdifl, haer, hlay, dx, dy, nbx, nby, &
+     cloudt, cloudbase, cloudtop, cloudfrac, omefov, scal, portio, idif2, icloud, &
+     irefl_val, fl_cloud_exit, c2_valid, c2_ds2, c2_dist, c2_ux, c2_uy, c2_uz, &
+     c2_atten, c2_pdif, c2_cld_fac, d_far_val, stride_step)
                                     itoclou       = itoclou + icloud
                                     src_cld(isrc) = src_cld(isrc) + icloud
                                     itodif2       = itodif2 + idif2
@@ -1242,11 +1248,12 @@ program illumina
                                  if (do_scat3) then
                                     idif3  = 0.D0
                                     icloud = 0.D0
-                                    call thirdscat(rho, x_s, y_s, z_s, x_c, y_c, z_c, x_sr, y_sr, z_sr, x_obs, y_obs, z_obs, iz, &
-                                         lamplu, ofill, srefl, drefle, reflsiz, obsH, altsol, inclix, incliy, pvalno, stype, &
-                                         zondi3, siz3, ndiff3, tranam, tabs, tranaa, tranal, secdif, secdil, fdifan, &
-                                         fdifl, haer, hlay, dx, dy, nbx, nby, cloudt, cloudbase, cloudtop, cloudfrac, &
-                                         omefov, scal, portio, idif3, icloud, irefl_val, fl_cloud_exit)
+                                    call thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, z_sr, &
+     x_obs, y_obs, z_obs, iz, lamplu, ofill, srefl, drefle, reflsiz, obsH, &
+     altsol, inclix, incliy, pvalno, stype, zondi3, siz3, ndiff3, tranam, tabs, &
+     tranaa, tranal, secdif, secdil, fdifan, fdifl, haer, hlay, dx, dy, nbx, nby, &
+     cloudt, cloudbase, cloudtop, cloudfrac, omefov, scal, portio, idif3, icloud, &
+     irefl_val, fl_cloud_exit)
                                     itoclou       = itoclou + icloud
                                     src_cld(isrc) = src_cld(isrc) + icloud
                                     itodif3       = itodif3 + idif3
