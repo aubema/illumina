@@ -1365,6 +1365,8 @@ program illumina
 
    ! Affichage et ecriture des eclairements (W/m^2/nm) et radiances (W/sr/m^2/nm) finaux
    if (verbose .ge. 1) print*, '====================================================='
+   print*, '   Note: the total radiance is the sum of Direct radiance from sources, '
+   print*, '         Direct radiance from reflexion, and Diffuse radiance'
    print*, '         Direct irradiance from sources (W/m**2/nm)'
    write(*,2001) irdirect
    print*, '       Direct irradiance from reflexion (W/m**2/nm)'
@@ -1379,6 +1381,8 @@ program illumina
    write(*,2001) (flux_total + fctcld) / omefov / (pi * (diamobj / 2.D0)**2)
 
    if (verbose .ge. 1) write(2,*) '==================================================='
+   write(2,*) '   Note: the total radiance is the sum of Direct radiance from sources, '
+   write(2,*) '         Direct radiance from reflexion, and Diffuse radiance'   
    write(2,*) '     Direct irradiance from sources (W/m**2/nm)'
    write(2,2001) irdirect
    write(2,*) '     Direct irradiance from reflexion (W/m**2/nm)'
