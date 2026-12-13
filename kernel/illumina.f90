@@ -856,13 +856,16 @@ program illumina
             call transmita(zenith, z_obs, z_s, ddir_obs, haer, transa, tranaa)
             call transmita(zenith, z_obs, z_s, ddir_obs, hlay, transl, tranal)
 
-            ! Si la lampe est dans le champ de vue dfov_eff, ajouter sa radiance directe
+            ! Si la lampe est dans le champ de vue dfov_eff, ajouter sa radiance directe et son poids dans contrimap_tot
             if ((dang .lt. dfov_eff) .and. (stype .ne. 0)) then
-               direct = direct + src_lu(isrc) * transa * transm * transl * (t_dir_obs * P_dir) * omega * &
+               flrefl = src_lu(isrc) * transa * transm * transl * (t_dir_obs * P_dir) * omega * &
                         (1.D0 - ff1) * (1.D0 - ff2) * hh / (pi * dfov_eff * dfov_eff)
+               direct = direct + flrefl
+               contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + flrefl * omefov * pi * (diamobj / 2.D0)**2
             endif
             irdirect = irdirect + src_lu(isrc) * transa * transm * transl * p_eff_obs * omega * &
                        (1.D0 - ff1) * (1.D0 - ff2) * hh
+
          endif
       endif
    enddo
@@ -909,11 +912,14 @@ program illumina
             call transmita(zenith, z_obs, z_sr, ddir_obs, hlay, transl, tranal)
 
             if (dang .lt. dfov_eff) then
-               rdirect = rdirect + irefl1 * t_dir_obs * omega * transa * transm * transl * hh * &
+               flrefl  = irefl1 * t_dir_obs * omega * transa * transm * transl * hh * &
                          (1.D0 - ff1) * (1.D0 - ff2) / (pi * dfov_eff * dfov_eff)
+               rdirect = rdirect + flrefl
+               contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + flrefl * omefov * pi * (diamobj / 2.D0)**2
             endif
             irrdirect = irrdirect + irefl1 * (t_dir_obs + t_diff_obs) * omega * transa * transm * transl * &
                         hh * (1.D0 - ff1) * (1.D0 - ff2)
+
          endif
       endif
    enddo
@@ -1347,8 +1353,9 @@ program illumina
       fctcld = 0.D0
    endif
 
-   ! Exportation de la carte 2D des contributions spatiales (_contrib_tot.bin)
-   print*, 'Saving contribution maps...'
+   ! Conversion de la carte de contribution en radiance (W/str/m^2/nm) et exportation (_contrib_tot.bin)
+   contrimap_tot(1:nbx, 1:nby) = contrimap_tot(1:nbx, 1:nby) / (omefov * pi * (diamobj / 2.D0)**2)
+   print*, 'Saving contribution maps (W/str/m**2/nm)...'
    pclimg1 = basenm(1:lenbase)//'_contrib_tot.bin'
    call twodout(nbx, nby, pclimg1, contrimap_tot)
 
@@ -1360,13 +1367,12 @@ program illumina
       write(*,2002) flux_total_2 / flux_total_1, flux_total_3 / flux_total_1
    endif
 
-   sumcontri = sum(contrimap_tot)
-   print*, 'Sum contribution map / (flux_total + fctcld):', sumcontri, ' / ', flux_total + fctcld
+   sumcontri = sum(contrimap_tot(1:nbx, 1:nby))
+   print*, 'Sum contribution map / Total radiance (W/str/m**2/nm):', sumcontri, ' / ', &
+          direct + rdirect + (flux_total + fctcld) / (omefov * pi * (diamobj / 2.D0)**2)
 
    ! Affichage et ecriture des eclairements (W/m^2/nm) et radiances (W/sr/m^2/nm) finaux
    if (verbose .ge. 1) print*, '====================================================='
-   print*, '   Note: the total radiance is the sum of Direct radiance from sources, '
-   print*, '         Direct radiance from reflexion, and Diffuse radiance'
    print*, '         Direct irradiance from sources (W/m**2/nm)'
    write(*,2001) irdirect
    print*, '       Direct irradiance from reflexion (W/m**2/nm)'
@@ -1379,10 +1385,10 @@ program illumina
    write(*,2001) fctcld / omefov / (pi * (diamobj / 2.D0)**2)
    print*, '            Diffuse radiance (W/str/m**2/nm) including clouds'
    write(*,2001) (flux_total + fctcld) / omefov / (pi * (diamobj / 2.D0)**2)
+   print*, '             Total radiance (W/str/m**2/nm)'
+   write(*,2001) direct + rdirect + (flux_total + fctcld) / omefov / (pi * (diamobj / 2.D0)**2)
 
    if (verbose .ge. 1) write(2,*) '==================================================='
-   write(2,*) '   Note: the total radiance is the sum of Direct radiance from sources, '
-   write(2,*) '         Direct radiance from reflexion, and Diffuse radiance'   
    write(2,*) '     Direct irradiance from sources (W/m**2/nm)'
    write(2,2001) irdirect
    write(2,*) '     Direct irradiance from reflexion (W/m**2/nm)'
@@ -1395,6 +1401,8 @@ program illumina
    write(2,2001) fctcld / omefov / (pi * (diamobj / 2.D0)**2)
    write(2,*) '         Diffuse radiance (W/str/m**2/nm) including clouds       '
    write(2,2001) (flux_total + fctcld) / omefov / (pi * (diamobj / 2.D0)**2)
+   write(2,*) '           Total radiance (W/str/m**2/nm)         '
+   write(2,2001) direct + rdirect + (flux_total + fctcld) / omefov / (pi * (diamobj / 2.D0)**2)
    close(2)
 
 2001 format('                   ',E14.7E2)
