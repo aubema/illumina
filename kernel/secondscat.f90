@@ -76,7 +76,6 @@ subroutine precompute_c2_cache(x_c, y_c, z_c, x_obs, y_obs, z_obs, zondifa, ndif
       if ((cloudt .ge. 1) .and. (cloudt .le. 5) .and. (cloudfrac .gt. 0.D0)) then
          if ((z_obs .lt. cloudbase) .and. (z_difa .gt. cloudbase)) cycle
          if ((z_obs .gt. cloudtop) .and. (z_difa .ge. cloudbase) .and. (z_difa .le. cloudtop)) cycle
-         if ((z_obs .gt. cloudtop) .and. (cloudfrac .ge. 100.D0) .and. (z_difa .lt. cloudbase)) cycle
       endif
 
       ! Elimination des voxels hors du domaine DEM ou dont la base touche/passe sous le relief altsol

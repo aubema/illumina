@@ -954,17 +954,14 @@ program illumina
       down_above_cld = (cloudt .ge. 1) .and. (cloudt .le. 5) .and. (cloudfrac .gt. 0.D0) .and. &
                        (z_obs .gt. cloudtop) .and. (iz .lt. 0.D0)
 
-      ! Initialisation du pas d'integration scal (resserre pres du sol/nuage en visee descendante, fin pres de l'obs en montante)
+      ! Initialisation du pas d'integration scal (resserre pres du sol en visee descendante, fin pres de l'obs en montante)
       if (iz .lt. 0.D0) then
-         if (down_above_cld .and. (cloudfrac .ge. 100.D0)) then
-            d_ground_est = max(50.D0, (z_obs - cloudtop) / dabs(iz))
-         else
-            d_ground_est = max(50.D0, (z_obs - altsol(x_obs, y_obs)) / dabs(iz))
-         endif
-         scal = max(50.D0, min(3000.D0, d_ground_est * (1.D0 - 1.D0 / 1.12D0) + 50.D0))
+         d_ground_est = max(50.D0, (z_obs - altsol(x_obs, y_obs)) / dabs(iz))
+         scal         = max(50.D0, min(3000.D0, d_ground_est * (1.D0 - 1.D0 / 1.12D0) + 50.D0))
       else
          scal = 19.D0
       endif
+
       scalo = scal
 
       if ((cloudt .ge. 1) .and. (cloudt .le. 5) .and. (cloudfrac .gt. 0.D0) .and. &
@@ -1036,9 +1033,6 @@ program illumina
                        fl_cloud_exit, omefov, diamobj, fctcld, src_fctcld)
                endif
             endif
-            ! Si le nuage est totalement opaque (100 %), stopper l'integration au sommet du nuage
-            if (down_above_cld .and. (z_c .le. cloudtop) .and. (cloudfrac .ge. 100.D0)) exit
-
             ! Verifier que le point courant reste dans le domaine horizontal (nbx, nby)
             if ((rx_c .gt. dble(nbx) * dx) .or. (rx_c .lt. dx) .or. &
                 (ry_c .gt. dble(nby) * dy) .or. (ry_c .lt. dy)) then
@@ -1050,7 +1044,6 @@ program illumina
                       ((cloudt .lt. 1) .or. (cloudt .gt. 5) .or. (cloudfrac .le. 0.D0) .or. &
                        (z_c .lt. cloudbase) .or. (z_obs .gt. cloudtop)) .and. &
                       (.not. (down_above_cld .and. (z_c .ge. cloudbase) .and. (z_c .le. cloudtop))) .and. &
-                      (.not. (down_above_cld .and. (z_c .lt. cloudbase) .and. (cloudfrac .ge. 100.D0))) .and. &
                       (z_c .lt. 35000.D0)) then
 
                      itoclou = 0.D0
@@ -1255,10 +1248,12 @@ program illumina
                      call transmita(angzen, z_c, z_obs, distd, hlay, transl, tranal)
 
                      att_obs = ometif * transa * transm * transl
-                     ! Attenuation par la couverture nuageuse si l'observateur regarde vers le bas depuis au-dessus
+                     ! Attenuation par la couche nuageuse (troues + transmission directe) si C est sous cloudbase
                      if (down_above_cld .and. (z_c .lt. cloudbase)) then
-                        att_obs = att_obs * max(0.D0, 1.D0 - cloudfrac / 100.D0)
+                        call cloudtrans(z_c, z_obs, angze1, cloudt, cloudbase, cloudtop, cloudfrac, t_dir_obs, t_diff_obs)
+                        att_obs = att_obs * t_dir_obs
                      endif
+ 
 
                      flux_1 = itodif1 * att_obs
                      if (scat_level .gt. 1) then
