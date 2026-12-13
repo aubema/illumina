@@ -777,26 +777,8 @@ program illumina
    ! Calcul de l'horizon topographique (zhoriz, dhmax) dans la direction de visee angaz1
    call horizon(x_obs, y_obs, z_obs, dx, dy, altsol, angaz1, zhoriz, dhmax)
 
-   ! Elargissement adaptatif du FOV lorsque la ligne de visee intercepte le sol (pour couvrir >= 3 pixels)
+   ! Utilisation directe du demi-angle DFOV specifie par l'utilisateur dans illumina.in
    dfov_eff = dfov
-   if (iz .lt. 0.D0) then
-      d_ground_est = max(dx, (z_obs - altsol(x_obs, y_obs)) / dabs(iz))
-      x_g_est      = max(1, min(nbx, idnint((rx_obs + ix * d_ground_est) / dx)))
-      y_g_est      = max(1, min(nby, idnint((ry_obs + iy * d_ground_est) / dy)))
-      d_ground_est = max(dx, (z_obs - altsol(x_g_est, y_g_est)) / dabs(iz))
-      min_half_fov = 1.5D0 * datan2(dx, d_ground_est)
-      if (dfov_eff .lt. min_half_fov) then
-         dfov_eff = min_half_fov
-         if (verbose .ge. 1) print*, 'Adjusted effective full DFOV for downward sight [deg]:', 2.D0 * dfov_eff * rad2deg
-      endif
-   elseif ((dhmax .gt. 0.D0) .and. (angze1 - zhoriz .ge. 0.00001D0)) then
-      d_ground_est = max(dx, dhmax / max(0.05D0, dcos(angvi1)))
-      min_half_fov = 1.5D0 * datan2(dx, d_ground_est)
-      if (dfov_eff .lt. min_half_fov) then
-         dfov_eff = min_half_fov
-         if (verbose .ge. 1) print*, 'Adjusted effective full DFOV for terrain interception [deg]:', 2.D0 * dfov_eff * rad2deg
-      endif
-   endif
 
    ! ===================================================================================================================
    ! 9. LUMIERE INTRUSIVE DIRECTE (ECLAIREMENT ET RADIANCE DIRECTE DES SOURCES ET DU SOL)
@@ -859,10 +841,12 @@ program illumina
             ! Si la lampe est dans le champ de vue dfov_eff, ajouter sa radiance directe et son poids dans contrimap_tot
             if ((dang .lt. dfov_eff) .and. (stype .ne. 0)) then
                flrefl = src_lu(isrc) * transa * transm * transl * (t_dir_obs * P_dir) * omega * &
-                        (1.D0 - ff1) * (1.D0 - ff2) * hh / (pi * dfov_eff * dfov_eff)
+                        (1.D0 - ff1) * (1.D0 - ff2) * hh / max(1.D-15, 4.D0 * pi * dsin(0.5D0 * dfov_eff)**2)
                direct = direct + flrefl
                contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + flrefl * omefov * pi * (diamobj / 2.D0)**2
             endif
+
+
             irdirect = irdirect + src_lu(isrc) * transa * transm * transl * p_eff_obs * omega * &
                        (1.D0 - ff1) * (1.D0 - ff2) * hh
 
@@ -911,16 +895,47 @@ program illumina
             call transmita(zenith, z_obs, z_sr, ddir_obs, haer, transa, tranaa)
             call transmita(zenith, z_obs, z_sr, ddir_obs, hlay, transl, tranal)
 
-            if (dang .lt. dfov_eff) then
-               flrefl  = irefl1 * t_dir_obs * omega * transa * transm * transl * hh * &
-                         (1.D0 - ff1) * (1.D0 - ff2) / (pi * dfov_eff * dfov_eff)
-               rdirect = rdirect + flrefl
-               contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + flrefl * omefov * pi * (diamobj / 2.D0)**2
-            endif
+            ! Calcul de la fraction de surface du pixel de sol interceptee par le cone de visee dfov_eff
+            ! (intersection disque FOV de rayon r_fov et disque equivalent du pixel projete de rayon r_pix)
+            block
+               real*8 d_perp, r_fov, r_pix, cos_inc_surf, norm_surf, ome_fov_dir
+               real*8 a_inter, frac_pix, arg1, arg2, rad_term
+               d_perp       = ddir_obs * dsin(dang)
+               r_fov        = ddir_obs * dtan(dfov_eff)
+               norm_surf    = dsqrt(1.D0 + tan_inclix(x_sr, y_sr)**2 + tan_incliy(x_sr, y_sr)**2)
+               cos_inc_surf = max(0.05D0, haut / (ddir_obs * norm_surf))
+               r_pix        = dsqrt((dx * dy * cos_inc_surf) / pi)
+
+               if (d_perp .lt. (r_fov + r_pix)) then
+                  if (d_perp + r_pix .le. r_fov) then
+                     ! Pixel entierement inclus dans le FOV
+                     frac_pix = 1.D0
+                  elseif (d_perp + r_fov .le. r_pix) then
+                     ! FOV entierement inclus a l'interieur de ce grand pixel
+                     frac_pix = (r_fov / r_pix)**2
+                  else
+                     ! Chevauchement partiel entre le cercle du FOV et le cercle equivalent du pixel
+                     arg1     = max(-1.D0, min(1.D0, (d_perp**2 + r_fov**2 - r_pix**2) / (2.D0 * d_perp * r_fov)))
+                     arg2     = max(-1.D0, min(1.D0, (d_perp**2 + r_pix**2 - r_fov**2) / (2.D0 * d_perp * r_pix)))
+                     rad_term = max(0.D0, (-d_perp + r_fov + r_pix) * (d_perp + r_fov - r_pix) * &
+                                          (d_perp - r_fov + r_pix) * (d_perp + r_fov + r_pix))
+                     a_inter  = r_fov**2 * dacos(arg1) + r_pix**2 * dacos(arg2) - 0.5D0 * dsqrt(rad_term)
+                     frac_pix = min(1.D0, max(0.D0, a_inter / (pi * r_pix**2)))
+                  endif
+
+                  ome_fov_dir = max(1.D-15, 4.D0 * pi * dsin(0.5D0 * dfov_eff)**2)
+                  flrefl      = (irefl1 * frac_pix) * t_dir_obs * omega * transa * transm * transl * hh * &
+                                (1.D0 - ff1) * (1.D0 - ff2) / ome_fov_dir
+
+                  rdirect     = rdirect + flrefl
+                  contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + flrefl * omefov * pi * (diamobj / 2.D0)**2
+               endif
+            end block
+
             irrdirect = irrdirect + irefl1 * (t_dir_obs + t_diff_obs) * omega * transa * transm * transl * &
                         hh * (1.D0 - ff1) * (1.D0 - ff2)
-
          endif
+
       endif
    enddo
 
