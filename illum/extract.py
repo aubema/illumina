@@ -86,7 +86,7 @@ def extract(exec_dir, contrib=False, params=(), full=False, profile=False):
 
     skyglow = ddict(float)
     if full:
-        outputs = ddict(partial(np.zeros, 6))
+        outputs = ddict(partial(np.zeros, 7))
     if contrib:
         contributions = dict()
     if profile:
@@ -194,6 +194,8 @@ def extract(exec_dir, contrib=False, params=(), full=False, profile=False):
                 pcl_data = load_bin(pcl_path)
                 if pcl_data.sum() > 0:
                     pcl_data *= val / pcl_data.sum()
+                contributions[key][n_layer] += pcl_data
+
 
 
     if full:
