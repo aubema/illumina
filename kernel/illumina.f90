@@ -151,7 +151,10 @@ program illumina
    real*8 cloudslope, cloudfrac, cloud_factor, cloudbase, cloudtop, icloud, fctcld, cf_blur, z_exit_cld
    real*8 t_dir_obs, t_diff_obs, p_eff_obs, t_frac_ct, rx_ct, ry_ct, att_obs, sumcontri
    real*8 fl_cloud_exit(width, width), src_cloud_exit(width, width), contrimap_tot(width, width)
-   real*8 d_far_val, cell_sz, n_pix_max, dom_span, pix_scale, half_span
+   real*8 d_far_val, cell_sz
+   integer :: n_pix, npix_ref
+   real(kind=8) :: cell_ref, elevangle
+   real(kind=8) :: fact_res, fact_npix, fact_elev
    logical down_above_cld, hit_cloudtop, is_cloud_c
    integer*8 :: n_tot_dir, n_vis_hh_dir, n_vis_tot_dir, n_contrib_dir
    integer*8 :: n_tot_ref, n_vis_hh_ref, n_vis_tot_ref, n_contrib_ref
@@ -283,7 +286,7 @@ program illumina
    print '(a, f0.1, a, f0.1)', 'Wavelength (nm) = ', lambda, ' Aerosol optical depth = ', taua
    write(2,'(a, f0.1, a, f0.1)') 'Wavelength (nm) = ', lambda, ' Aerosol optical depth = ', taua
    write(2,'(a, i0, a, i0, a, f0.1)') 'Observer position (x,y,z) ', x_obs, ', ', y_obs, ', ', z_o
-   print '(a, i0, a, i0, a, f0.1)', 'Observer position (x,y,z)', x_obs, ', ', y_obs, ', ', z_o
+   print '(a, i0, a, i0, a, f0.1)', 'Observer position (x,y,z) ', x_obs, ', ', y_obs, ', ', z_o
    write(2,'(a, f0.1, a, f0.1)') 'Elevation angle = ', angvis, ' azim angle (counterclockwise from east) = ', azim
    print '(a, f0.1, a, f0.1)', 'Elevation angle = ', angvis, ' azim angle (counterclockwise from east) = ', azim
 
@@ -781,6 +784,16 @@ program illumina
 
    ! Utilisation directe du demi-angle DFOV specifie par l'utilisateur dans illumina.in
    dfov_eff = dfov
+   
+   cell_sz  = dx
+   cell_ref = 2250.0D0
+   n_pix    = nbx * nby
+   npix_ref = 1296
+
+   d_far_val = 25000.0D0 + 25000.0D0 * min(1.0D0, max(0.0D0, (90.0D0 - angvis) / 55.0D0))
+   stride_step = 2
+   print*, 'Stride distance = ', nint(d_far_val)
+   print*, 'Stride step = ', stride_step
 
    ! ===================================================================================================================
    ! 9. LUMIERE INTRUSIVE DIRECTE (ECLAIREMENT ET RADIANCE DIRECTE DES SOURCES ET DU SOL)
@@ -1002,12 +1015,6 @@ program illumina
       ry_c        = dble(y_obs) * dx - iy * scal / 2.D0
       z_c         = z_obs - iz * scal / 2.D0
       cell_sz     = max(dx, dy)
-      n_pix_max   = dble(max(1, max(nbx, nby)))
-      half_span   = 0.5D0 * cell_sz * n_pix_max
-      d_far_val   = min(0.85D0 * half_span, max(10000.0D0, 30000.0D0 * ((cell_sz / 2250.0D0)**0.5D0)))
-      stride_step = 2
-      print*, 'Stride distance = ', d_far_val
-      print*, 'Stride step = ', stride_step
 
       ! Boucle d'integration pas a pas le long de la ligne de visee
       do icible = 1, ncible
