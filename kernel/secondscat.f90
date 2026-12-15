@@ -18,7 +18,7 @@ subroutine precompute_c2_cache(x_c, y_c, rx_c, ry_c, z_c, x_obs, y_obs, z_obs, z
 
    ! Arguments d'entree : indices, altitudes, grilles et parametres optiques
    integer x_c, y_c, x_obs, y_obs, nbx, nby, ndif, cloudt
-   real*8 rx_c, ry_c, z_c, z_obs, zondifa(3000000, 5), dx, dy, cloudbase, cloudtop, cloudfrac, omefov
+   real*8 rx_c, ry_c, z_c, z_obs, zondifa(:,:), dx, dy, cloudbase, cloudtop, cloudfrac, omefov
    real*8 altsol(width, width), drefle(width, width), ofill(width, width), obsH(width, width)
    real*8 fdifan(181), fdifl(181), tranam, tabs, tranaa, tranal, secdif, secdil, haer, hlay
    logical is_cloud
@@ -158,12 +158,12 @@ subroutine secondscat_cached(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr
    ! Arguments d'entree : mode (rho=0 source directe, rho=1 reflexion sol), coordonnees, grilles et optique
    integer rho, x_s, y_s, x_c, y_c, x_sr, y_sr, stype, ndif, cloudt
    integer x_obs, y_obs, nbx, nby, stride_far
-   real*8 rx_c, ry_c, z_s, z_c, z_sr, lamplu(width, width, nzon), zondifa(3000000, 5)
-   real*8 haer, hlay, dx, dy, cloudbase, cloudtop, cloudfrac
+   real*8 rx_c, ry_c, z_s, z_c, z_sr, lamplu(width, width, nzon), zondifa(:,:), dx, dy, cloudbase, cloudtop, cloudfrac
+   real*8 haer, hlay
    real*8 ofill(width, width), drefle(width, width), obsH(width, width), altsol(width, width)
    real*8 fdifan(181), fdifl(181), pvalno(181, nzon)
    real*8 inclix(width, width), incliy(width, width), reflsiz, iz, omefov
-   real*8 rx_obs, ry_obs, z_obs, srefl, scal, portio, siz, tranam, tranaa, tranal, secdif, secdil
+   real*8 rx_obs,ry_obs,z_obs, srefl, scal, portio, siz, tranam, tabs, tranaa, tranal, secdif, secdil
    real*8 irefl_in, fl_cloud_exit(width, width), d_far
 
    ! Arguments de sortie : flux integre de 2e diffusion (idift) et contribution nuageuse (icloud)
@@ -178,10 +178,11 @@ subroutine secondscat_cached(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr
    integer anglez, is3a, ida, jda, step_cur, next_is3a, rem_span
    real*8 vol_a, vol_eff, half_siz, un, rx_difa, ry_difa, z_difa
    real*8 rx_sr, ry_sr, rx_s, ry_s, dss, ds1, ds2, ds3, angdif
-   real*8 zenith, idif, flux, pdif, irefl, omega, hh, ff1, ff2, distd, transm, tabs, transa
+   real*8 zenith, idif, flux, pdif, irefl, omega, hh, ff1, ff2, distd, transm, transa
    real*8 transl, P_dif, rad2deg, block_fac, t_dir, t_diff, p_eff, min_dist2, z_max_terr
    real*8 ux_in, uy_in, uz_in, cos_ang, flux_c, d_far2, dist_ref2
    real*8 cell_max, relief_ref, rx0, ry0, z0, dist_seg, up_margin
+   real*8 tan_ix_sr, tan_iy_sr
    logical is_cloud
    common /terrain_bounds/ z_max_terr
 
@@ -202,13 +203,17 @@ subroutine secondscat_cached(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr
    icloud = 0.D0
    idift  = 0.D0
    irefl  = 0.D0
-
-   ! En mode reflexion au sol (rho = 1), verifier que l'intensite reflechie par la facette sr est positive
+   
+   ! Precalcul des tangentes pour accelerer le calcul dans les boucles 
+   tan_ix_sr = 0.D0
+   tan_iy_sr = 0.D0
    if (rho .eq. 1) then
       irefl = irefl_in
       if (irefl .le. 0.D0) return
-      rx_sr = dble(x_sr) * dx
-      ry_sr = dble(y_sr) * dy
+      rx_sr     = dble(x_sr) * dx
+      ry_sr     = dble(y_sr) * dy
+      tan_ix_sr = dtan(inclix(x_sr, y_sr))
+      tan_iy_sr = dtan(incliy(x_sr, y_sr))
    endif
 
    ! Activation du terme de reflexion sous la base du nuage si l'observateur, la source et C sont sous cloudbase
@@ -329,7 +334,7 @@ subroutine secondscat_cached(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr
       else
          ! --- Cas B : Lumiere reflechie par la facette de sol sr vers le voxel diffuseur A (rho = 1) ---
          ! Verifier que le voxel A se trouve devant la face eclairee de la facette inclinee sr
-         if (-(rx_difa - rx_sr) * dtan(inclix(x_sr, y_sr)) - (ry_difa - ry_sr) * dtan(incliy(x_sr, y_sr)) + &
+         if (-(rx_difa - rx_sr) * tan_ix_sr - (ry_difa - ry_sr) * tan_iy_sr + &
              z_difa - z_sr .le. 0.D0) then
             is3a = is3a + step_cur
             cycle

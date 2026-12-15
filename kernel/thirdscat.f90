@@ -13,40 +13,40 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, 
                      omefov, scal, portio, idift, icloud, irefl_in, fl_cloud_exit)
    implicit none
 
-   ! Dimensions de grille, capacite maximale de voxels actifs et constantes mathematiques
-   integer width, nzon, max_vox
+   ! Dimensions de grille et constantes mathematiques
+   integer width, nzon
    real*8 pi
-   parameter (width=512, nzon=256, max_vox=50000)
+   parameter (width=512, nzon=256)
    parameter (pi=3.141592653589793D0)
 
    ! Arguments d'entree : mode (rho=0 source directe, rho=1 reflexion sol), geometrie, grilles et optique
    integer rho, x_s, y_s, x_c, y_c, x_sr, y_sr, ndif, stype, cloudt, x_obs, y_obs, nbx, nby
-   real*8 rx_c, ry_c, z_s, z_c, z_sr, lamplu(width, width, nzon), zondif(3000000, 5), siz
+   real*8 rx_c, ry_c, z_s, z_c, z_sr, lamplu(width, width, nzon), zondif(:,:), siz
    real*8 tranam, tranaa, tranal, secdif, secdil, haer, hlay, dx, dy
    real*8 cloudbase, cloudtop, cloudfrac, ofill(width, width), drefle(width, width), obsH(width, width)
    real*8 altsol(width, width), fdifan(181), fdifl(181), pvalno(181, nzon)
    real*8 inclix(width, width), incliy(width, width), reflsiz, iz, omefov
-   real*8 rx_obs, ry_obs, z_obs, srefl, scal, portio, irefl_in, fl_cloud_exit(width, width)
+   real*8 rx_obs,ry_obs,z_obs, srefl, scal, portio, irefl_in, fl_cloud_exit(width, width)
 
    ! Arguments de sortie : flux integre de 3e diffusion (idift) et contribution nuageuse (icloud)
    real*8 idift, icloud
 
-   ! Variables locales et tableaux compacts de voxels valides (1..nvalid)
-   integer is3a, is3b, jda, jdb, ida, idb, anglez, nvalid, iv
-   real*8 un, pdif, omega, hh, ff1, ff2, zenith, rx_difa, ry_difa, rx_difb, ry_difb, z_difa, z_difb
-   real*8 idif, rx_sr, ry_sr, rx_s, ry_s, distd, transm, tabs, transa
+   ! Variables locales et tableaux dynamiques de voxels valides (1..nvalid)
+   integer is3a, is3b, jda, jdb, ida, idb, anglez, nvalid, iv, cap_vox, new_cap, istat
+   real*8 un, pdif_a, pdif_b, omega, hh, ff1, ff2, zenith, rx_difa, ry_difa, rx_difb, ry_difb, z_difa, z_difb
+   real*8 idif, rx_sr, ry_sr, rx_s, ry_s, distd, inv_distd, transm, tabs, transa
    real*8 transl, P_dif, angdif, irefl, rcloud, doc2, azcl1, azcl2
-   real*8 rad2deg, t_dir, t_diff, p_eff, min_dist2, z_max_terr
+   real*8 rad2deg, t_dir, t_diff, p_eff, min_dist2, min_ds2_a, z_max_terr
    real*8 ds1_sq, ds2_sq, ds3_sq, ds4_sq, block_fac, flux_b, fl_b_to_c
    real*8 ux_in, uy_in, uz_in, ux_ab, uy_ab, uz_ab, cos_ang
+   real*8 tan_ix_sr, tan_iy_sr
    logical is_cloud
-   real*8 vx(max_vox), vy(max_vox), vz(max_vox), vvol(max_vox), vdss_sq(max_vox)
-   real*8 flux_a(max_vox), gain_b(max_vox), cld_gain_b(max_vox)
-   real*8 ux_sa(max_vox), uy_sa(max_vox), uz_sa(max_vox)
-   real*8 ux_ac(max_vox), uy_ac(max_vox), uz_ac(max_vox)
-   integer vi(max_vox), vj(max_vox)
+   real*8, allocatable :: vx(:), vy(:), vz(:), vvol(:), vdss_sq(:)
+   real*8, allocatable :: flux_a(:), gain_b(:), cld_gain_b(:)
+   real*8, allocatable :: ux_sa(:), uy_sa(:), uz_sa(:)
+   real*8, allocatable :: ux_ac(:), uy_ac(:), uz_ac(:)
+   integer, allocatable :: vi(:), vj(:)
    common /terrain_bounds/ z_max_terr
-
    un        = 1.D0
    rad2deg   = 180.D0 / pi
    min_dist2 = 100.D0
@@ -62,11 +62,16 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, 
    irefl  = 0.D0
 
    ! En mode reflexion au sol (rho = 1), verifier que l'intensite reflechie par la facette sr est positive
+   ! precalcul des tangentes
+   tan_ix_sr = 0.D0
+   tan_iy_sr = 0.D0
    if (rho .eq. 1) then
       irefl = irefl_in
       if (irefl .le. 0.D0) return
-      rx_sr = dble(x_sr) * dx
-      ry_sr = dble(y_sr) * dy
+      rx_sr     = dble(x_sr) * dx
+      ry_sr     = dble(y_sr) * dy
+      tan_ix_sr = dtan(inclix(x_sr, y_sr))
+      tan_iy_sr = dtan(incliy(x_sr, y_sr))
    endif
 
    ! Activation du terme de reflexion sous la base du nuage si l'observateur, la source et C sont sous cloudbase
@@ -82,11 +87,17 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, 
    if (is_cloud) then
       call anglezenithal(rx_c, ry_c, z_c, rx_obs, ry_obs, z_obs, azcl1)
       doc2 = (rx_c - rx_obs)**2 + (ry_c - ry_obs)**2 + (z_c - z_obs)**2
-   endif
-
+   endif   
    ! -------------------------------------------------------------------------------------------------------------------
    ! ETAPE 1 : Filtrage et compactage des voxels atmospheriques valides (1..nvalid)
    ! -------------------------------------------------------------------------------------------------------------------
+   cap_vox = min(max(1024, ndif), 65536)
+   allocate(vx(cap_vox), vy(cap_vox), vz(cap_vox), vvol(cap_vox), vdss_sq(cap_vox), vi(cap_vox), vj(cap_vox), stat=istat)
+   if (istat .ne. 0) then
+      print*, 'ERROR: initial allocation failed in thirdscat'
+      stop
+   endif
+
    nvalid = 0
    do iv = 1, ndif
       rx_difa = zondif(iv, 1)
@@ -110,10 +121,22 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, 
       if (z_difa - dsqrt(zondif(iv, 5)) .le. altsol(ida, jda)) cycle
 
       nvalid = nvalid + 1
-      if (nvalid .gt. max_vox) then
-         print*, 'ERROR: max_vox exceeded in thirdscat:', nvalid
-         stop
+      if (nvalid .gt. cap_vox) then
+         new_cap = cap_vox * 2
+         call grow_real_1d(vx, new_cap, istat)
+         if (istat .eq. 0) call grow_real_1d(vy, new_cap, istat)
+         if (istat .eq. 0) call grow_real_1d(vz, new_cap, istat)
+         if (istat .eq. 0) call grow_real_1d(vvol, new_cap, istat)
+         if (istat .eq. 0) call grow_real_1d(vdss_sq, new_cap, istat)
+         if (istat .eq. 0) call grow_int_1d(vi, new_cap, istat)
+         if (istat .eq. 0) call grow_int_1d(vj, new_cap, istat)
+         if (istat .ne. 0) then
+            print*, 'ERROR: reallocation failed in thirdscat:', new_cap
+            stop
+         endif
+         cap_vox = new_cap
       endif
+
       vx(nvalid)      = rx_difa
       vy(nvalid)      = ry_difa
       vz(nvalid)      = z_difa
@@ -123,6 +146,13 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, 
       vdss_sq(nvalid) = zondif(iv, 5)
    enddo
 
+   allocate(flux_a(max(1, nvalid)), gain_b(max(1, nvalid)), cld_gain_b(max(1, nvalid)), &
+            ux_sa(max(1, nvalid)), uy_sa(max(1, nvalid)), uz_sa(max(1, nvalid)), &
+            ux_ac(max(1, nvalid)), uy_ac(max(1, nvalid)), uz_ac(max(1, nvalid)), stat=istat)
+   if (istat .ne. 0) then
+      print*, 'ERROR: secondary array allocation failed in thirdscat'
+      stop
+   endif  
    ! -------------------------------------------------------------------------------------------------------------------
    ! ETAPE 2 : Precalcul O(N) des flux entrants (Source/Sol -> Voxel A) et des gains sortants (Voxel B -> C -> Obs)
    ! -------------------------------------------------------------------------------------------------------------------
@@ -180,8 +210,7 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, 
          endif
       else
          ! Verifier que le voxel A est devant la face avant (eclairee) de la facette inclinee de sol sr
-         if (-(rx_difa - rx_sr) * dtan(inclix(x_sr, y_sr)) - (ry_difa - ry_sr) * dtan(incliy(x_sr, y_sr)) + &
-             z_difa - z_sr .le. 0.D0) cycle
+         if (-(rx_difa - rx_sr) * tan_ix_sr - (ry_difa - ry_sr) * tan_iy_sr + z_difa - z_sr .le. 0.D0) cycle
 
          ds1_sq = (rx_sr - rx_difa)**2 + (ry_sr - ry_difa)**2 + (z_sr - z_difa)**2
          if ((ds1_sq .ge. vdss_sq(is3a)) .and. (ds1_sq .ge. min_dist2) .and. (ds3_sq .ge. vdss_sq(is3a))) then
@@ -242,8 +271,8 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, 
 
             ! Diffusion finale au point cible C vers l'observateur
             call angle3points(rx_difa, ry_difa, z_difa, rx_c, ry_c, z_c, rx_obs, ry_obs, z_obs, angdif)
-            call diffusion(angdif, tranam, tranaa, tranal, un, secdif, secdil, fdifan, fdifl, haer, hlay, pdif, z_c)
-            gain_b(is3a) = fl_b_to_c * pdif * scal * portio
+            call diffusion(angdif, tranam, tranaa, tranal, un, secdif, secdil, fdifan, fdifl, haer, hlay, pdif_b, z_c)
+            gain_b(is3a) = fl_b_to_c * pdif_b * scal * portio
 
             ! Facteur de reflexion sous la base du nuage si C est juste sous cloudbase
             if (is_cloud) then
@@ -254,9 +283,8 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, 
             endif
          endif
       endif
-   enddo
-
-   if (nvalid .lt. 2) return
+   enddo 
+   if (nvalid .ge. 2) then
 
    ! -------------------------------------------------------------------------------------------------------------------
    ! ETAPE 3 : Double boucle O(N^2) rapide : transfert entre paires (Voxel A -> Voxel B) et cumul des flux
@@ -264,14 +292,15 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, 
    do is3a = 1, nvalid
       if (flux_a(is3a) .le. 0.D0) cycle
 
-      rx_difa = vx(is3a)
-      ry_difa = vy(is3a)
-      z_difa  = vz(is3a)
-      ida     = vi(is3a)
-      jda     = vj(is3a)
-      ux_in   = ux_sa(is3a)
-      uy_in   = uy_sa(is3a)
-      uz_in   = uz_sa(is3a)
+      rx_difa   = vx(is3a)
+      ry_difa   = vy(is3a)
+      z_difa    = vz(is3a)
+      ida       = vi(is3a)
+      jda       = vj(is3a)
+      ux_in     = ux_sa(is3a)
+      uy_in     = uy_sa(is3a)
+      uz_in     = uz_sa(is3a)
+      min_ds2_a = max(vdss_sq(is3a), 100.D0)
 
       do is3b = 1, nvalid
          if (is3a .eq. is3b) cycle
@@ -281,9 +310,9 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, 
          ry_difb = vy(is3b)
          z_difb  = vz(is3b)
 
-         ! Filtrage par distance : exclusion du recouvrement de voxels, < 10 m et > 7 km (4.9e7 m^2)
+         ! Filtrage par distance : exclusion du recouvrement de voxels, < 10 m (100 m^2) et > 7 km (4.9e7 m^2)
          ds2_sq = (rx_difb - rx_difa)**2 + (ry_difb - ry_difa)**2 + (z_difb - z_difa)**2
-         if ((ds2_sq .lt. max(vdss_sq(is3a), vdss_sq(is3b))) .or. (ds2_sq .lt. 100.D0) .or. (ds2_sq .gt. 4.9D7)) cycle
+         if ((ds2_sq .lt. max(min_ds2_a, vdss_sq(is3b))) .or. (ds2_sq .gt. 4.9D7)) cycle
 
          ! Court-circuit topographique : aucun blocage possible si A et B sont au-dessus du relief maximal
          if ((z_difa .gt. z_max_terr) .and. (z_difb .gt. z_max_terr)) then
@@ -296,23 +325,24 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, 
             if (block_fac .le. 0.D0) cycle
          endif
 
-         distd = dsqrt(ds2_sq)
-         ux_ab = (rx_difb - rx_difa) / distd
-         uy_ab = (ry_difb - ry_difa) / distd
-         uz_ab = (z_difb - z_difa) / distd
+         distd     = dsqrt(ds2_sq)
+         inv_distd = 1.D0 / distd
+         ux_ab     = (rx_difb - rx_difa) * inv_distd
+         uy_ab     = (ry_difb - ry_difa) * inv_distd
+         uz_ab     = (z_difb - z_difa) * inv_distd
 
-         ! Angle de diffusion 1 (en A) : entre rayon entrant (S/sr -> A) et trajet (A -> B)
+         ! Filtrage amont : evaluer pdif_a et pdif_b avant tout appel a transmitm / transmita / cloudtrans
          cos_ang = max(-1.D0, min(1.D0, ux_in * ux_ab + uy_in * uy_ab + uz_in * uz_ab))
          angdif  = dacos(cos_ang)
-         call diffusion(angdif, tranam, tranaa, tranal, un, secdif, secdil, fdifan, fdifl, haer, hlay, pdif, z_difa)
-         idif = flux_a(is3a) * pdif * vvol(is3a)
-         if (idif .le. 0.D0) cycle
+         call diffusion(angdif, tranam, tranaa, tranal, un, secdif, secdil, fdifan, fdifl, haer, hlay, pdif_a, z_difa)
+         if (pdif_a .le. 0.D0) cycle
 
-         ! Angle de diffusion 2 (en B) : entre trajet (A -> B) et trajet sortant (B -> C)
          cos_ang = max(-1.D0, min(1.D0, ux_ab * ux_ac(is3b) + uy_ab * uy_ac(is3b) + uz_ab * uz_ac(is3b)))
          angdif  = dacos(cos_ang)
-         call diffusion(angdif, tranam, tranaa, tranal, un, secdif, secdil, fdifan, fdifl, haer, hlay, pdif, z_difb)
-         if (pdif .le. 0.D0) cycle
+         call diffusion(angdif, tranam, tranaa, tranal, un, secdif, secdil, fdifan, fdifl, haer, hlay, pdif_b, z_difb)
+         if (pdif_b .le. 0.D0) cycle
+
+         idif = flux_a(is3a) * pdif_a * vvol(is3a)
 
          ! Transmittances atmospherique et nuageuse sur le segment Voxel A -> Voxel B
          zenith = dacos(max(-1.D0, min(1.D0, uz_ab)))
@@ -323,7 +353,7 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, 
 
          omega  = 1.D0 / ds2_sq
          flux_b = idif * (t_dir + t_diff) * omega * transm * transa * transl * block_fac
-         idif   = flux_b * pdif * vvol(is3b)
+         idif   = flux_b * pdif_b * vvol(is3b)
 
          ! Cumul dans la radiance de 3e diffusion et la contribution nuageuse eventuelle
          idift = idift + idif * gain_b(is3b)
@@ -332,7 +362,37 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, 
          endif
       enddo
    enddo
-
+   endif
+   if (allocated(vx)) deallocate(vx, vy, vz, vvol, vdss_sq, vi, vj)
+   if (allocated(flux_a)) deallocate(flux_a, gain_b, cld_gain_b, ux_sa, uy_sa, uz_sa, ux_ac, uy_ac, uz_ac)
    return
-end subroutine thirdscat
 
+contains
+
+   subroutine grow_real_1d(arr, new_size, ierr)
+      real*8, allocatable, intent(inout) :: arr(:)
+      integer, intent(in) :: new_size
+      integer, intent(out) :: ierr
+      real*8, allocatable :: tmp(:)
+      integer :: old_n
+      allocate(tmp(new_size), stat=ierr)
+      if (ierr .ne. 0) return
+      old_n = size(arr)
+      tmp(1:old_n) = arr(1:old_n)
+      call move_alloc(tmp, arr)
+   end subroutine grow_real_1d
+
+   subroutine grow_int_1d(arr, new_size, ierr)
+      integer, allocatable, intent(inout) :: arr(:)
+      integer, intent(in) :: new_size
+      integer, intent(out) :: ierr
+      integer, allocatable :: tmp(:)
+      integer :: old_n
+      allocate(tmp(new_size), stat=ierr)
+      if (ierr .ne. 0) return
+      old_n = size(arr)
+      tmp(1:old_n) = arr(1:old_n)
+      call move_alloc(tmp, arr)
+   end subroutine grow_int_1d
+
+end subroutine thirdscat  

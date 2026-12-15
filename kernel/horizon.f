@@ -7,9 +7,10 @@ c=======================================================================
       subroutine horizon(x,y,z,dx,dy,altsol,anga,zhoriz,d)
       implicit none
 
-c     Dimensions de grille et constantes physiques (courbure terrestre)
-      integer width
+c     Dimensions de grille, cache et constantes physiques
+      integer width,cache_size,cache_mask
       parameter (width=512)
+      parameter (cache_size=16384,cache_mask=cache_size-1)
       real*8 pi,inv_2rearth
       parameter (pi=3.141592653589793D0)
       parameter (inv_2rearth=1.D0/(2.D0*6371000.D0))
@@ -27,6 +28,36 @@ c     Variables locales de lancer de rayon sur la grille MNT
       real*8 step_x,step_y,max_x,max_y,max_slope,max_slope_sq
       real*8 slope,dz_eff
 
+c     Table de cache direct-mapped (cle exacte sur x, y et bits de z, anga)
+      integer*8 key_x,key_y,key_z,key_anga,hval,slot
+      integer x_cache(0:cache_size-1),y_cache(0:cache_size-1)
+      integer*8 z_bits_cache(0:cache_size-1),anga_bits_cache(0:cache_size-1)
+      real*8 zhoriz_cache(0:cache_size-1),d_cache(0:cache_size-1)
+      save x_cache,y_cache,z_bits_cache,anga_bits_cache,
+     +     zhoriz_cache,d_cache
+      data x_cache /cache_size*-999999/
+
+      key_x    = int(x, 8)
+      key_y    = int(y, 8)
+      key_z    = transfer(z, 0_8)
+      key_anga = transfer(anga, 0_8)
+
+c     Hachage et indexation dans le cache
+      hval = key_x * 2862933555777941757_8
+      hval = ieor(hval, key_y * 3202034522624059733_8)
+      hval = ieor(hval, key_z * 1181783497276652981_8)
+      hval = ieor(hval, key_anga * 7664345821815920749_8)
+      hval = ieor(hval, ishft(hval, -33))
+      slot = iand(hval, int(cache_mask, 8))
+
+c     Retour direct si correspondance exacte trouvee
+      if ((x_cache(slot).eq.x).and.(y_cache(slot).eq.y).and.
+     +    (z_bits_cache(slot).eq.key_z).and.
+     +    (anga_bits_cache(slot).eq.key_anga)) then
+         zhoriz = zhoriz_cache(slot)
+         d      = d_cache(slot)
+         return
+      endif
       angaz1       = anga
       ix           = dcos(angaz1)
       iy           = dsin(angaz1)
@@ -70,13 +101,11 @@ c        Abaissement apparent du terrain du a la courbure de la Terre
          if (max_slope.gt.0.D0) then
             if (dz_eff.le.0.D0) cycle
             if (dz_eff*dz_eff.le.max_slope_sq*distc_sq) cycle
-            distc = dsqrt(distc_sq)
-            slope = dz_eff/distc
-            if (slope.gt.max_slope) then
-               max_slope    = slope
-               max_slope_sq = slope*slope
-               d            = distc
-            endif
+            distc        = dsqrt(distc_sq)
+            slope        = dz_eff/distc
+            max_slope    = slope
+            max_slope_sq = slope*slope
+            d            = distc
          else
             distc = dsqrt(distc_sq)
             if (dz_eff.eq.0.D0) then
@@ -96,6 +125,13 @@ c        Abaissement apparent du terrain du a la courbure de la Terre
          zhoriz = pi*0.5D0-datan(max_slope)
       endif
 
-      return
-      end
+c     Mise a jour du cache
+      x_cache(slot)         = x
+      y_cache(slot)         = y
+      z_bits_cache(slot)    = key_z
+      anga_bits_cache(slot) = key_anga
+      zhoriz_cache(slot)    = zhoriz
+      d_cache(slot)         = d
 
+      return
+      end  
