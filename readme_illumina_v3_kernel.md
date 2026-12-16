@@ -49,7 +49,7 @@ mkdir -p ~/git
 cd ~/git
 git clone https://github.com/aubema/illumina.git
 cd illumina
-git checkout v3
+git checkout v3.0
 bash ./bin/makeILLUMINA
 ```
 
