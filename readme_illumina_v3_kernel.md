@@ -1,8 +1,8 @@
-# ILLUMINA v3
+# ILLUMINA v3.0 kenel
 
 **ILLUMINA** is a 3D radiative transfer model written in Fortran 90 designed to simulate artificial sky glow, light pollution propagation, and obtrusive light in heterogeneous environments.
 
-Version 3 (`v3`) introduces major performance optimizations—including an adaptive step ray-marching algorithm for terrain horizon blocking, a precomputed second-scattering cache, compressed sparse row (CSR) ground reflection indexing, and multi-order scattering filtering—while preserving full physical fidelity.
+Version 3.0 (`v3.0`) introduces major performance optimizations—including an adaptive step ray-marching algorithm for terrain horizon blocking, a precomputed second-scattering cache, compressed sparse row (CSR) ground reflection indexing, and multi-order scattering filtering—while preserving full physical fidelity.
 
 ---
 
