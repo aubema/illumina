@@ -1,0 +1,666 @@
+\documentclass[11pt,twocolumn]{article}
+
+% Encoding, fonts & typography
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{subcaption}
+
+% Page geometry
+\usepackage[margin=1.8cm,columnsep=0.6cm]{geometry}
+
+% Math, physics & bibliography
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage[authoryear,round]{natbib}
+
+
+% Graphics & all TikZ libraries needed for both schematics and the organigram
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{
+	arrows.meta,
+	decorations.pathmorphing,
+	positioning,
+	calc,
+	shapes.geometric,
+	backgrounds,
+	fit
+}
+
+% Hyperlinks (load last)
+\usepackage[colorlinks=true, linkcolor=blue!60!black, citecolor=blue!60!black, urlcolor=blue!60!black]{hyperref}
+
+\title{\textbf{Physical Formulation of the ILLUMINA v3 Radiative Transfer Model}}
+\author{Martin Aub\'e et al.}
+\date{\today}
+
+\begin{document}
+	
+	\maketitle
+	
+	\section{Physical Formulation of the ILLUMINA Radiative Transfer Model}
+	\label{sec:illumina_physics}
+	
+\subsection{Overview and Spectral Framework}
+\textbf{ILLUMINA} is a three-dimensional, heterogeneous radiative transfer model designed to simulate the propagation of artificial light at night (ALAN) through realistic atmospheres and complex terrains \citep{Aube2018}. The end-to-end modeling pipeline---spanning Python preprocessing, the Fortran~90 radiative transfer core, and final spectral integration---is summarized in Fig.~\ref{fig:illumina_organigram}.
+
+	
+	\begin{itemize}
+		\item \textbf{Monochromatic and Hyperspectral Execution:} Calculations are performed independently for discrete spectral bins characterized by a central wavelength $\lambda$ and spectral bandwidth $\Delta\lambda$. Broadband radiometric or photometric quantities (e.g., scotopic, photopic, VIIRS DNB, or Johnson--Cousins bands) are obtained by integrating the monochromatic outputs weighted by the corresponding instrument spectral response functions.
+		\item \textbf{Arbitrary Viewing Geometries:} The model computes directional spectral radiance ($\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$) and direct spectral irradiance ($\mathrm{W\,m^{-2}\,nm^{-1}}$) for an observer located at any three-dimensional position $(x_{\mathrm{obs}}, y_{\mathrm{obs}}, z_{\mathrm{obs}})$---ground-based, mountain-top, airborne, or spaceborne---looking along any upward or downward line of sight (LOS) defined by elevation angle $\epsilon \in [-90^\circ, 90^\circ]$ and azimuth $\phi$.
+		\item \textbf{Adaptive Line-of-Sight Integration:} Along upward lines of sight ($\epsilon \ge 0^\circ$), the air column is discretized into scattering voxels whose step length $\Delta s$ grows geometrically ($\Delta s_{k+1} = 1.12\,\Delta s_k$, from $19\,\mathrm{m}$ up to $3000\,\mathrm{m}$), and smoothly refines back down to $50\,\mathrm{m}$ when approaching an intercepting mountain ridge ($d_{h,\max} - d_h < 4\,\Delta s$). Conversely, along downward lines of sight from high altitude ($\epsilon < 0^\circ$), $\Delta s$ is initialized analytically from the total slant range $D_{\mathrm{LOS}}$ to the terrain ($\Delta s_0 = D_{\mathrm{LOS}}(1 - 1/1.12) + 50\,\mathrm{m}$, capped at $3000\,\mathrm{m}$) and decreases geometrically ($\Delta s_{k+1} = \Delta s_k / 1.12$, down to $50\,\mathrm{m}$). Along both upward and downward paths, integration terminates immediately upon terrain interception ($z_c \le z_{\mathrm{ground}}$) or horizon exceedance ($d_h > d_{h,\max}$ when $\theta_z > \theta_{\mathrm{horiz}}$).
+		
+	\end{itemize}
+	
+	\subsection{Light Sources and Angular Photometry}
+	Each grid cell $(i, j)$ of the spatial domain ($512 \times 512$ pixels of horizontal dimensions $\Delta x \times \Delta y$) can host up to $N_{\mathrm{zones}}$ distinct luminaire classes:
+	
+	\begin{itemize}
+		\item \textbf{3D Source Placement:} Each active source is positioned at altitude $z_s = z_{\mathrm{ground}}(i, j) + h_{\mathrm{lamp}}(i, j)$ with spectral radiant flux $\Phi_s(\lambda)$ ($\mathrm{W\,nm^{-1}}$).
+		\item \textbf{Angular Emission Pattern:} Luminaire photometry is assumed azimuthally uniform and described by a normalized zenithal intensity distribution $P(\theta_z)$ ($\mathrm{sr^{-1}}$) satisfying
+		\begin{equation}
+			\int_{4\pi} P(\theta_z)\,\mathrm{d}\Omega = 1,
+		\end{equation}
+		where $\theta_z$ is the zenith angle measured from the upward vertical.
+		\item \textbf{Satellite Inventory Inversion:} When source fluxes are derived from upward-looking satellite imagery (e.g., VIIRS DNB), raw pixel radiances are corrected for two-way atmospheric transmittance ($T_m T_a T_l$) and sub-grid obstacle screening via an escape factor $F_o$ dependent on viewing zenith angle $\theta_{\mathrm{sat}}$, obstacle height $H_{\mathrm{obs}}$, mean horizontal free path $d_{\mathrm{ref}}$, and obstacle filling factor $f_{\mathrm{fill}}$.
+	\end{itemize}
+	
+	\subsection{Topography, Ground Reflection, and Sub-Grid Obstacles}
+	\begin{itemize}
+		\item \textbf{Terrain Slopes and Horizon Screening:} Local terrain gradients ($\tan\alpha_x, \tan\alpha_y$) are derived from the Digital Elevation Model (DEM). Terrain self-shadowing and LOS interception are evaluated by ray-marching across the DEM while accounting for Earth curvature, $\Delta z_{\mathrm{curv}} = d^2 / (2 R_\oplus)$.
+		\item \textbf{Lambertian Ground Reflection:} Within a configurable radius $R_{\mathrm{refl}}$ around each active luminaire, direct downward light reaching unshadowed ground pixels $(x_{sr}, y_{sr}, z_{sr})$ is evaluated using the exact solid angle $\Omega_{\mathrm{surf}}$ subtended by the tilted terrain facet. Each illuminated ground element acts as a secondary Lambertian emitter of radiant intensity
+		\begin{equation}
+			I_{\mathrm{refl}}(\lambda) = \frac{\rho_g(\lambda)}{\pi}\,\Phi_{\mathrm{inc}}(\lambda),
+		\end{equation}
+		where $\rho_g(\lambda)$ is the spectral ground albedo. Both during facet illumination and upon subsequent emission toward the observer or atmospheric scattering voxels, upward-facing local normal orientation is strictly enforced ($\vec{n}_{\mathrm{surf}} \cdot \Delta\vec{r} > 0$, i.e., $-\Delta x\,\tan\alpha_x - \Delta y\,\tan\alpha_y + \Delta z > 0$) so that tilted terrain facets radiate exclusively into their forward upper half-space.
+		
+		\item \textbf{Sub-Grid Obstacle Screening:} Buildings, trees, and local structures smaller than the DEM pixel resolution are modeled statistically near both emitters and receivers using three gridded parameters: mean obstacle height $H_{\mathrm{obs}}$, mean horizontal free path $d_{\mathrm{ref}}$, and obstacle opacity/filling factor $f_{\mathrm{fill}} \in [0, 1]$. Rays whose elevation slope falls below the local obstacle horizon angle,
+		\begin{equation}
+			\frac{|\Delta z|}{d_h} \le \frac{z_{\mathrm{ground}} + H_{\mathrm{obs}} - z}{d_{\mathrm{ref}}},
+		\end{equation}
+		are attenuated by $(1 - f_{\mathrm{fill}})$.
+	\end{itemize}
+\subsection{Atmospheric Composition, Extinction, and Transmittance}
+The clear-sky atmosphere is treated as a vertically stratified, horizontally homogeneous medium composed of three optically active constituents:
+
+\begin{enumerate}
+	\item \textbf{Molecular (Rayleigh) Atmosphere:} Exponential vertical number-density profile with scale height $H_m = 8000\,\mathrm{m}$, scaled to ground air pressure $P_0$, coupled with molecular gaseous absorption (e.g., the ozone Chappuis band).
+	\item \textbf{Boundary-Layer Aerosols:} Exponential vertical profile with scale height $H_a$ and spectral aerosol optical depth (AOD) scaled from its $500\,\mathrm{nm}$ reference value via the \AA ngstr\"om power law,
+	\begin{equation}
+		\tau_a(\lambda) = \tau_a(500)\,\left(\frac{\lambda}{500}\right)^{-\alpha_a}.
+	\end{equation}
+	\item \textbf{Elevated / Secondary Aerosol Layer:} An independent second aerosol population with scale height $H_l$, optical depth $\tau_l(500)$, and \AA ngstr\"om exponent $\alpha_l$ to represent smoke plumes, boundary-layer inversions, or stratospheric aerosols.
+\end{enumerate}
+
+Along any slant path between altitudes $z_1$ and $z_2$ of geometric length $d$ and zenith angle $\theta_z$, Beer--Lambert transmittances ($T_m, T_a, T_l$) are integrated analytically across the exponential vertical profiles.
+
+\subsection{Multiple Atmospheric Scattering (1st, 2nd, and 3rd Orders)}
+At each scattering voxel of volume $\mathrm{d}V$ at altitude $z$, the local angular scattering coefficient ($\mathrm{m^{-1}\,sr^{-1}}$) combines molecular Rayleigh scattering and Mie aerosol scattering for both aerosol populations:
+\begin{multline}
+	\beta_{\mathrm{scat}}(\psi, z) = n_m(z)\,\sigma_m\,p_m(\psi) \\
+	+ n_a(z)\,\sigma_a\,p_a(\psi) + n_l(z)\,\sigma_l\,p_l(\psi),
+\end{multline}
+
+where $\psi$ is the scattering angle between the incident and outgoing rays, $\sigma_i$ are the scattering cross-sections, and $p_i(\psi)$ are the normalized phase functions, with
+\begin{equation}
+	p_m(\psi) = \frac{3}{16\pi}\left(1 + \cos^2\psi\right)
+\end{equation}
+for molecules and tabulated Mie phase functions for aerosols.
+
+\begin{itemize}
+	\item \textbf{First-Order Scattering:} Integrates single scattering from all direct lamps ($\rho = 0$) and ground-reflected pixels ($\rho = 1$) into each LOS voxel $C$, weighted by the sensor solid angle $\Omega_{\mathrm{obj}}$ and atmospheric transmittance from $C$ to the observer.
+    \item \textbf{Second- and Third-Order Scattering:} Evaluates double scattering ($S \to V_a \to C \to \mathrm{Obs}$) and triple scattering ($S \to V_a \to V_b \to C \to \mathrm{Obs}$) within a prolate ellipsoidal volume of action radius $R_{\mathrm{scat}} = 10\,\mathrm{km}$ whose foci are the emitter $S$ and the LOS voxel $C$. To accurately resolve strong forward-scattering peaks and $1/r^2$ near-field gradients while maintaining computational efficiency across both local and regional grids, the ellipsoid is discretized via a \textbf{mutualized recursive adaptive octree} (\texttt{zone\_scat\_dual}) that extracts both the fine second-order voxel grid and the coarser third-order voxel grid in a single geometric traversal. Leaf cell resolution scales with horizontal grid spacing ($\Delta x_{\min,2} = \max(300\,\mathrm{m},\; 0.08\,\Delta x)$ and $\Delta x_{\min,3} = \max(1600\,\mathrm{m},\; 0.40\,\Delta x)$) and concentrates deep refinement within narrow forward-scattering cones near the foci ($d_{\mathrm{near}} = \min(d_1, d_2) \le 3\,R_{\mathrm{scat}}$) and below $z = 15\,\mathrm{km}$ (where aerosol Mie scattering dominates), progressively relaxing to $\le 1800\,\mathrm{m}$ in the smooth mid-path region while remaining finer than the aerosol vertical scale height.
+    
+
+\end{itemize}
+
+\subsection{Radiative Transfer in Cloudy Atmospheres}
+ILLUMINA models a plane-parallel cloud layer bounded by base altitude $z_{\mathrm{base}}$ and top altitude $z_{\mathrm{top}}$, characterized by cloud type $c_t \in \{1, \dots, 5\}$ (thin cirrus, thick cirrus, altostratus/altocumulus, stratocumulus/stratus, and cumulus/cumulonimbus) and fractional cloud cover $c_f \in [0, 1]$.
+
+\subsubsection{Cloud Albedo and Bidirectional Transmittance}
+Incident-angle-dependent cloud albedo $R_{\mathrm{cloud}}(\theta_{\mathrm{inc}})$ is computed from the cubic $\cos\theta_{\mathrm{inc}}$ polynomial fits of \citet{Shapiro1982}. Nominal vertical cloud optical depths $\tau_c$ are derived via conservative two-stream Delta-Eddington inversion \citep{Joseph1976} assuming an asymmetry factor $g = 0.85$:
+\begin{equation}
+	\tau_c = \frac{R_{\mathrm{cloud}}(0)}{0.75\,(1 - g)\,\big(1 - R_{\mathrm{cloud}}(0)\big)}.
+\end{equation}
+For any upward or downward ray traversing a fraction $f_{\mathrm{path}} = \Delta z_{\mathrm{path}} / (z_{\mathrm{top}} - z_{\mathrm{base}})$ of the cloud layer ($\tau_{\mathrm{eff}} = \tau_c f_{\mathrm{path}}$), total energy conservation yields $T_{\mathrm{tot}} = (1 - R_{\mathrm{cloud}})^{f_{\mathrm{path}}}$, which is partitioned into direct and diffuse transmittances:
+\begin{align}
+	T_{\mathrm{dir}}  &= (1 - c_f) + c_f\,\min\!\left(T_{\mathrm{tot}},\, \exp\!\left(-\frac{\tau_{\mathrm{eff}}}{|\cos\theta_z|}\right)\right), \\
+	T_{\mathrm{diff}} &= c_f\,\max\!\left(0,\, T_{\mathrm{tot}} - T_{\mathrm{beam}}\right),
+\end{align}
+where $T_{\mathrm{dir}}$ preserves the luminaire's angular photometry $P(\theta_z)$ through cloud gaps and uncollided transmission, while $T_{\mathrm{diff}}$ exits the cloud boundary with a Lambertian angular distribution $|\cos\theta_z|/\pi$.
+\subsubsection{Two-Stage Cloud-Layer Illumination and Spatial Diffusion Broadening}
+To account for oblique clear-air propagation prior to cloud interception as well as the distinct angular and spatial behavior of uncollided versus multiply scattered photons, radiation crossing the cloud layer from the side opposite to the observer is partitioned into two strictly conservative channels:
+
+\begin{enumerate}
+	\item \textbf{Ballistic (Uncollided) Channel ($T_{\mathrm{dir}}$):} Primary luminaires ($s$) and ground facets ($sr$) retain their exact point/facet geometry and angular photometry $P(\theta_z)$ attenuated by the direct cloud transmittance $T_{\mathrm{dir}}(\theta_z)$. Through optically thin clouds such as cirrus ($c_t = 1$) or cloud gaps ($1 - c_f$), this channel preserves direct line-of-sight visibility of attenuated ground sources and terrain features.
+	
+	\item \textbf{Diffuse Broadened Channel ($T_{\mathrm{diff}} * G_{\sigma_{\mathrm{cld}}}$):} Radiation diffusely scattered by cloud hydrometeors ($T_{\mathrm{diff}}$) is evaluated in two consecutive stages:
+	\begin{itemize}
+		\item \emph{Clear-Sky Entry Illumination ($z_s \to z_{\mathrm{entry}}$):} Let $z_{\mathrm{entry}} = z_{\mathrm{base}}$ and $z_{\mathrm{exit}} = z_{\mathrm{top}}$ when the observer is above the clouds ($z_{\mathrm{obs}} > z_{\mathrm{top}}$), and conversely $z_{\mathrm{entry}} = z_{\mathrm{top}}$ and $z_{\mathrm{exit}} = z_{\mathrm{base}}$ when the observer is below the clouds ($z_{\mathrm{obs}} < z_{\mathrm{base}}$). Each cell $(i_b, j_b)$ on the entry boundary $z_{\mathrm{entry}}$ accumulates the diffuse radiant flux ($\mathrm{W\,nm^{-1}}$) transmitted from all unblocked luminaires ($s$) and Lambertian ground facets ($sr$) located on the opposite side of the cloud layer:
+		\begin{multline}
+			\Phi_{\mathrm{entry}}^{\mathrm{diff}}(i_b, j_b) = \sum_{s} \Phi_s\,P(\theta_z)\,\frac{|\cos\theta_z|}{d^2}\,(\Delta x\,\Delta y) \\
+			\times T_{\mathrm{atm}}\,f_{\mathrm{block}}\,T_{\mathrm{diff}}(\theta_z) \\
+			+ \sum_{sr} I_{\mathrm{refl}}(sr)\,\frac{\cos^2\theta_z}{d^2}\,(\Delta x\,\Delta y)^2 \\
+			\times T_{\mathrm{atm}}\,f_{\mathrm{block}}\,T_{\mathrm{diff}}(\theta_z),
+		\end{multline}
+		
+		where $T_{\mathrm{atm}} = T_m T_a T_l$ is evaluated from the emitter to $z_{\mathrm{entry}}$, $I_{\mathrm{refl}}(sr) = (\rho_g / \pi)\,\Phi_{\mathrm{inc}}(sr)$ is the Lambertian ground-reflected radiance ($\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$), and $T_{\mathrm{diff}}(\theta_z)$ is computed across the full cloud thickness $[z_{\mathrm{entry}}, z_{\mathrm{exit}}]$ at $c_f = 1$.
+		\item \emph{Gaussian Diffusion Broadening ($z_{\mathrm{entry}} \to z_{\mathrm{exit}}$):} Multiple droplet scattering across the cloud thickness broadens each illuminated entry cell onto the exit boundary $z_{\mathrm{exit}}$ via a normalized two-dimensional Gaussian kernel \citep{Davis1997}:
+		\begin{equation}
+			\sigma_{\mathrm{cld}} = \frac{\Delta z_{\mathrm{eff}}}{\sqrt{\max\!\big(1.0,\; 3\,\tau_{\mathrm{eff}}\,(1 - g)\big)}},
+		\end{equation}
+		where $\Delta z_{\mathrm{eff}} = z_{\mathrm{top}} - z_{\mathrm{base}}$ for cross-cloud rays, and $\Delta z_{\mathrm{eff}} = |z_{\mathrm{exit}} - z_s|$ for sources embedded directly inside the cloud layer ($z_{\mathrm{base}} \le z_s \le z_{\mathrm{top}}$). The resulting exit-boundary diffuse flux map $\Phi_{\mathrm{exit}}(i, j) = c_f\,(\Phi_{\mathrm{entry}}^{\mathrm{diff}} * G_{\sigma_{\mathrm{cld}}})(i, j)$ acts as a secondary Lambertian emitter ($P_{\mathrm{exit}}(\theta_z) = |\cos\theta_z|/\pi$) for subsequent atmospheric scattering and cloud-top radiance, while cross-cloud and in-cloud $T_{\mathrm{diff}}$ terms are zeroed on the original point sources to prevent double counting.
+	\end{itemize}
+\end{enumerate}
+
+\subsubsection{Multi-Regime Observer Configurations}
+Depending on observer altitude and viewing direction, \textsc{ILLUMINA} handles three distinct cloud-observation geometries (illustrated in Fig.~\ref{fig:illumina_cloud_regimes_fullpanels}):
+\begin{itemize}
+	\item \textbf{Observer Below Clouds ($z_{\mathrm{obs}} < z_{\mathrm{base}}$, Fig.~\ref{fig:regime_a}):} Sub-cloud sources ($z_s < z_{\mathrm{base}}$), gap-transmitted $(1 - c_f)$ elevated sources, and the secondary Lambertian cloud-base emitters $\Phi_{\mathrm{exit}}(i, j)$ at $z_{\mathrm{base}}$ are integrated simultaneously. Upward light originating below $z_{\mathrm{base}}$ (direct lamps, ground reflections, and 1st--3rd order clear-sky scattering) reflects diffusely off the cloud base according to $R_{\mathrm{cloud}}$ and is scaled to partial cloud cover using the empirical Sky Quality Meter (SQM) cloud-amplification relation \citep{Aube2018, Sciezor2020}:
+	\begin{equation}
+		\begin{aligned}
+			f_{\mathrm{cloud}} &= 10^{0.4\,(100 - 100 c_f)\,s_{\mathrm{cloud}}}, \\
+			s_{\mathrm{cloud}} &= -0.013\,\mathrm{mag\,arcsec^{-2}\,\%^{-1}},
+		\end{aligned}
+	\end{equation}
+	
+	with cloud reflection strictly set to zero when $c_f = 0$.
+	\item \textbf{Observer Above Clouds ($z_{\mathrm{obs}} > z_{\mathrm{top}}$):}
+	\begin{itemize}
+		\item \emph{Upward Viewing ($\epsilon > 0^\circ$, Fig.~\ref{fig:regime_b}):} Integrates atmospheric scattering above $z_{\mathrm{top}}$ illuminated by the broadened cloud-top emitters $\Phi_{\mathrm{exit}}(i, j)$, gap-transmitted $(1 - c_f)$ sub-cloud sources, and high-altitude sources located above $z_{\mathrm{top}}$.
+		\item \emph{Downward Viewing ($\epsilon < 0^\circ$, Fig.~\ref{fig:regime_c}):} Evaluates the upward cloud-top radiance at the LOS intersection with $z = z_{\mathrm{top}}$ from $\Phi_{\mathrm{exit}}(x_{\mathrm{ct}}, y_{\mathrm{ct}}) / (\pi\,\Delta x\,\Delta y)$ summed with downward illumination from above-cloud mountain sources and terrain facets ($z > z_{\mathrm{top}}$) reflected off the upper cloud surface ($R_{\mathrm{cloud}}$). Because full spatial cloud cover ($c_f = 1$) does not imply infinite optical opacity (e.g., optically thin cirrus, $c_t = 1$), the LOS continues below $z_{\mathrm{base}}$ down to the terrain surface for all $c_f \in [0, 1]$, with sub-cloud atmospheric scattering attenuated by the direct cloud-layer transmittance $T_{\mathrm{dir}}(\theta_z)$.
+	\end{itemize}
+	\item Observer positions strictly inside the cloud layer ($z_{\mathrm{base}} \le z_{\mathrm{obs}} \le z_{\mathrm{top}}$) are prohibited, as the finite third-order scattering kernel is invalid within the optically thick diffusion interior.
+\end{itemize}
+
+
+\subsection{Direct Radiation (\emph{Obtrusive Light}) and Source Attribution Maps}
+\begin{itemize}
+	\item \textbf{Direct Irradiance and Radiance:} Independently of atmospheric scattering, direct rays from lamps, secondary cloud-exit cells, and ground pixels to the observer are summed over the forward hemisphere (irradiance in $\mathrm{W\,m^{-2}\,nm^{-1}}$) and within the instrument's user-defined direct field of view ($\mathrm{DFOV}_{\mathrm{eff}} = \mathrm{DFOV}$, radiance in $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$), ensuring consistent angular acceptance across all nested spatial resolution layers.
+
+	\item \textbf{Spatial Contribution Maps:} Throughout the calculation, the exact spectral radiance contribution ($\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$)---combining direct lamp radiance, direct ground-reflected radiance, first-, second-, and third-order atmospheric scattering, and cloud reflection/emission---attributable to each individual source pixel $(x_s, y_s)$ is accumulated into a two-dimensional contribution map (\texttt{\_contrib\_tot.bin}) whose domain sum strictly equals the total simulated radiance $L_{\mathrm{tot}}(\lambda)$.
+\end{itemize}
+
+\subsection{Model Radiative Output Quantities}
+\label{sec:model_outputs}
+
+Having established the physical formulations governing direct line-of-sight attenuation, terrain and obstacle masking, multi-order atmospheric scattering, and bidirectional cloud-layer radiative transfer (Figs.~\ref{fig:illumina_cloud_regimes_fullpanels} and \ref{fig:illumina_organigram}), we now summarize how these individual contributions are aggregated into the final radiative quantities reported by the model.
+
+
+Once the line-of-sight integration and the summation over all active light sources and ground-reflecting facets have been completed, \textsc{ILLUMINA}~v3 outputs seven monochromatic radiative quantities (expressed per unit wavelength, in $\mathrm{nm}^{-1}$). Together, these quantities provide a complete radiative budget at the sensor, separating obtrusive direct components---light reaching the detector without undergoing atmospheric scattering---from diffuse components arising from successive orders of atmospheric scattering and cloud-layer interactions:
+
+\begin{enumerate}
+	\item \textbf{Direct spectral irradiance from sources (\texttt{irdirect}, in $\mathrm{W\,m^{-2}\,nm^{-1}}$):}\\
+	Represents the spectral irradiance incident on a plane normal to the line of sight from all active emitters ($s$) lying within the forward hemisphere of the detector ($\cos\Delta\theta_s > 0$, i.e., an angular separation $\Delta\theta_s < \pi/2$ from the viewing axis). For each emitter $s$, the incident flux accounts for its normalized angular distribution $P(\theta_{z,s})$, total clear-sky atmospheric transmittance $T_{\mathrm{atm},s} = T_{m,s}\,T_{a,s}\,T_{l,s}$, topographic and sub-grid obstacle blocking factor $f_{\mathrm{block},s} = (1-f_{\mathrm{fill},1})(1-f_{\mathrm{fill},2})h$, and effective cloud transmittance:
+	\begin{multline}
+		E_{\mathrm{dir,src}}(\lambda) = \sum_{\substack{s \in \mathcal{S}_{\mathrm{src}} \\ \Delta\theta_s < \pi/2}} \Phi_s(\lambda) \, \Bigg[ T_{\mathrm{dir},s}\,P(\theta_{z,s}) \\
+		+ T_{\mathrm{diff},s}\,\frac{|\cos\theta_{z,s}|}{\pi} \Bigg] \frac{\cos\Delta\theta_s}{d_s^2} \, T_{\mathrm{atm},s} \, f_{\mathrm{block},s} \, ,
+	\end{multline}
+	where $d_s$ is the Euclidean distance between source $s$ and the observer. Secondary Lambertian cells emerging from the cloud exit boundary ($\Phi_{\mathrm{exit}}$, for which $T_{\mathrm{dir},s} = 1$, $T_{\mathrm{diff},s} = 0$, and $P(\theta_{z,s}) = |\cos\theta_{z,s}|/\pi$) are included in $\mathcal{S}_{\mathrm{src}}$ so that the full hemispheric irradiance transmitted through the cloud deck is captured.
+	
+	\item \textbf{Direct spectral irradiance from ground reflections (\texttt{irrdirect}, in $\mathrm{W\,m^{-2}\,nm^{-1}}$):}\\
+	Quantifies the spectral irradiance generated by illuminated terrain facets ($sr \in \mathcal{S}_{\mathrm{refl}}$) located within the observer's forward hemisphere ($\Delta\theta_{sr} < \pi/2$). Treating each ground cell as a Lambertian reflector of directional radiant intensity $I_{\mathrm{refl},sr}(\lambda) = [\rho_g(\lambda)/\pi]\,\Phi_{\mathrm{inc},sr}(\lambda)$, its contribution is given by:
+\begin{multline}
+	E_{\mathrm{dir,refl}}(\lambda) = \sum_{\substack{sr \in \mathcal{S}_{\mathrm{refl}} \\ \Delta\theta_{sr} < \pi/2}} I_{\mathrm{refl},sr}(\lambda) \, \left( T_{\mathrm{dir},sr} + T_{\mathrm{diff},sr} \right) \\
+	\times \frac{\cos\Delta\theta_{sr}}{d_{sr}^2} \, T_{\mathrm{atm},sr} \, f_{\mathrm{block},sr} \, .
+\end{multline}
+	
+
+
+\item \textbf{Direct spectral radiance from ground reflections (\texttt{rdirect}, in $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$):}\\
+Measures the beam-averaged spectral radiance resulting from the direct observation of illuminated ground surfaces within the instrument's direct acceptance solid angle $\Omega_{\mathrm{fov,dir}} = 2\pi(1 - \cos\mathrm{DFOV})$, which becomes particularly relevant for downward-looking geometries or upward lines of sight intercepted by terrain:
+\begin{multline}
+	L_{\mathrm{dir,refl}}(\lambda) = \frac{1}{\Omega_{\mathrm{fov,dir}}} \sum_{sr \in \mathcal{S}_{\mathrm{refl}}} f_{\mathrm{cov},sr}\,I_{\mathrm{refl},sr}(\lambda) \, T_{\mathrm{dir},sr} \\
+	\times \frac{\cos\Delta\theta_{sr}}{d_{sr}^2} \, T_{\mathrm{atm},sr} \, f_{\mathrm{block},sr} \, ,
+\end{multline}
+where $f_{\mathrm{cov},sr} = A_{\mathrm{inter},sr} / (\pi R_{\mathrm{pix},sr}^2) \in [0, 1]$ is the fractional area overlap between the sensor FOV footprint disk ($R_{\mathrm{fov}} = d_{sr}\tan\mathrm{DFOV}$) and the foreshortened equivalent disk of the tilted ground pixel ($R_{\mathrm{pix},sr} = \sqrt{\Delta x\,\Delta y\,\cos\theta_{\mathrm{surf},sr}/\pi}$) at perpendicular offset $d_{\perp,sr} = d_{sr}\sin\Delta\theta_{sr}$, preventing pixel-undersampling artifacts on coarse grids even for narrow fields of view.
+
+	
+	
+	\item \textbf{Cloud spectral radiance (\texttt{fctcld}, in $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$):}\\
+	Denotes the additional diffuse spectral radiance attributable to the cloud layer along the line of sight, normalized by the instrument field-of-view solid angle $\Omega_{\mathrm{fov}}$ and entrance pupil area $A_{\mathrm{obj}} = \pi (D_{\mathrm{obj}}/2)^2$. Its formulation depends on the observer altitude relative to $[z_{\mathrm{base}}, z_{\mathrm{top}}]$:
+	\begin{itemize}
+		\item \emph{Sub-cloud observer ($z_{\mathrm{obs}} < z_{\mathrm{base}}$):} accounts for the diffuse Lambertian reflection (with directional reflectance $R_{\mathrm{cloud}}$ parameterized after \citet{Shapiro1982}) of the upward scattered flux reaching the cloud base after 1st-, 2nd-, and 3rd-order atmospheric scattering, scaled by the empirical cloud-cover amplification factor $f_{\mathrm{cloud}}$ \citep{Aube2018, Sciezor2020}.
+		\item \emph{Above-cloud downward-looking observer ($z_{\mathrm{obs}} > z_{\mathrm{top}}$, $\epsilon < 0^\circ$):} represents the upward radiance emerging at the cloud-top intersection point $(x_{\mathrm{ct}}, y_{\mathrm{ct}}, z_{\mathrm{top}})$, combining the diffuse flux transmitted upward from the cloud base (broadened via Gaussian diffusion $\sigma_{\mathrm{cld}}$ following \citet{Davis1997}) with the direct reflection off the cloud top of sources and ground facets located above $z_{\mathrm{top}}$, attenuated along the slant path to the sensor.
+	\end{itemize}
+	
+	\item \textbf{Total diffuse spectral radiance including clouds (\texttt{flux\_total + fctcld}, in $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$):}\\
+Gives the total sky-background or upwelling diffuse spectral radiance within the sensor field of view, obtained by summing the cloud radiance $L_{\mathrm{cld}}(\lambda)$ and the line-of-sight integrated contributions from all enabled atmospheric scattering orders ($k \in \{1, \dots, N_{\mathrm{scat}}\}$):
+\begin{equation}
+	L_{\mathrm{diff,tot}}(\lambda) = L_{\mathrm{cld}}(\lambda) + \sum_{k=1}^{N_{\mathrm{scat}}} L_{\mathrm{diff}}^{(k)}(\lambda) \, .
+\end{equation}
+In addition, the diagnostic ratios \texttt{Ratio 2nd/1st scat} ($L_{\mathrm{diff}}^{(2)} / L_{\mathrm{diff}}^{(1)}$) and \texttt{Ratio 3rd/1st scat} ($L_{\mathrm{diff}}^{(3)} / L_{\mathrm{diff}}^{(1)}$) are reported to evaluate the convergence of the multiple-scattering series.
+
+\item \textbf{Total spectral radiance (\texttt{Total radiance}, in $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$):}\\
+Represents the complete sensor-received spectral radiance obtained by summing the direct beam-averaged radiances and the total diffuse radiance (which already includes $L_{\mathrm{cld}}$):
+\begin{equation}
+	L_{\mathrm{tot}}(\lambda) = L_{\mathrm{dir,src}}(\lambda) + L_{\mathrm{dir,refl}}(\lambda) + L_{\mathrm{diff,tot}}(\lambda) \, .
+\end{equation}
+This quantity matches the spatial sum of the pixel-by-pixel source attribution map (\texttt{\_contrib\_tot.bin}), $\sum_{x,y} M_{\mathrm{contrib}}(x,y) = L_{\mathrm{tot}}(\lambda)$.
+\end{enumerate}
+
+Together, these seven spectral outputs---supplemented by the pixel-by-pixel source attribution map---enable direct comparisons against both ground-based sky-brightness photometers (such as SQM or all-sky cameras) and airborne or spaceborne downward-looking radiometers.
+
+\begin{figure*}[t]
+	\centering
+	\tikzset{
+		>=Stealth,
+		font=\tiny,
+		lamp/.style={circle, fill=amber!90!orange, draw=black, inner sep=2.2pt},
+		obs/.style={circle, fill=blue!75!black, draw=white, thick, inner sep=2.8pt},
+		los/.style={dashed, thick, blue!70!black},
+		directray/.style={->, thick, orange!85!red},
+		diffuseray/.style={->, thick, red!75!black, decorate, decoration={snake, amplitude=1.0pt, segment length=5.5pt, post length=4pt}},
+		reflray/.style={->, thick, purple!75!black},
+		labelbox/.style={fill=white, fill opacity=1.0, text opacity=1.0, draw=gray!45, thin, rounded corners=1.5pt, inner sep=1.6pt, font=\tiny}
+	}
+	\definecolor{amber}{rgb}{1.0, 0.75, 0.0}
+	\definecolor{skytop}{rgb}{0.94, 0.97, 1.0}
+	\definecolor{cloudgray}{rgb}{0.83, 0.86, 0.91}
+	\definecolor{terrainbrown}{rgb}{0.76, 0.70, 0.62}
+	
+	% =========================================================================
+	% PANEL (a): OBSERVER BELOW CLOUDS LOOKING UPWARD (RAYS MERGE ONTO LOS)
+	% =========================================================================
+	\begin{subfigure}[b]{\textwidth}
+		\centering
+		\begin{tikzpicture}[y=2.0cm]
+			\fill[skytop] (0,0) rectangle (15.5, 4.4);
+			\fill[cloudgray, opacity=0.88] (0, 2.05) rectangle (10.5, 3.05);
+			\draw[thick, gray!80!black] (0, 2.05) -- (10.5, 2.05);
+			\draw[thick, gray!80!black] (0, 3.05) -- (10.5, 3.05);
+			\fill[cloudgray, opacity=0.88] (12.3, 2.05) rectangle (15.5, 3.05);
+			\draw[thick, gray!80!black] (12.3, 2.05) -- (15.5, 2.05);
+			\draw[thick, gray!80!black] (12.3, 3.05) -- (15.5, 3.05);
+			
+			\fill[terrainbrown] (0,0) -- (0,0.55) -- (6.0,0.55) -- (8.8,2.45) -- (10.6,3.75) -- (12.2,1.4) -- (13.6,0.55) -- (15.5,0.55) -- (15.5,0) -- cycle;
+			\draw[very thick, brown!50!black] (0,0.55) -- (6.0,0.55) -- (8.8,2.45) -- (10.6,3.75) -- (12.2,1.4) -- (13.6,0.55) -- (15.5,0.55);
+			
+			\shade[inner color=amber!80, outer color=cloudgray, opacity=0.75] (8.15, 2.07) ellipse (0.85cm and 0.16cm);
+			
+			\node[obs] (Obs1) at (1.5, 0.68) {};
+			\node[lamp] (S1) at (4.8, 0.68) {};
+			\node[lamp] (S2) at (8.75, 2.55) {};
+			\node[lamp] (S3) at (10.6, 3.88) {};
+			
+			\draw[los] (Obs1) -- (2.9, 2.05);
+			\draw[los, dotted, blue!55!black] (2.9, 2.05) -- (5.3, 4.35);
+			\fill[red!80!black] (2.9, 2.05) circle (2.2pt);
+			
+			\draw[directray] (S1) -- (2.15, 1.32);
+			\draw[directray] (S1) -- (2.9, 2.05);
+			\draw[diffuseray] (S2) -- (8.15, 2.05);
+			\draw[diffuseray] (8.15, 2.05) -- (2.55, 1.71);
+			\draw[directray] (S3) -- (10.2, 3.05);
+			\draw[diffuseray] (10.2, 3.05) -- (9.8, 2.05);
+			\draw[reflray] (9.8, 2.05) -- (1.90, 1.07);
+			\draw[reflray] (2.9, 2.05) -- (1.56, 0.74);
+			
+			\node[labelbox, anchor=west, font=\tiny\bfseries, text=gray!25!black] at (0.15, 2.86) {Cloud Top ($z_{\mathrm{top}}$)};
+			\node[labelbox, anchor=west, font=\tiny\bfseries, text=gray!25!black] at (0.15, 2.24) {Cloud Base ($z_{\mathrm{base}}$)};
+			\node[labelbox, align=center, font=\tiny\bfseries, text=blue!60!black] at (11.4, 2.55) {Cloud Gap\\$(1 - c_f)$};
+			
+			\node[labelbox, below=4pt of Obs1, font=\tiny\bfseries, text=blue!75!black] {Obs ($z_{\mathrm{obs}} < z_{\mathrm{base}}$)};
+			\node[labelbox, below=4pt of S1, font=\tiny\bfseries] {$S_1$ ($z_s < z_{\mathrm{base}}$)};
+			\node[labelbox, left=4pt of S2] {$S_2$ (in cloud)};
+			\node[labelbox, right=4pt of S3] {$S_3$ ($z_s > z_{\mathrm{top}}$)};
+			
+			\node[labelbox, text=blue!70!black] at (1.35, 1.65) {Single upward LOS};
+			\node[labelbox, text=blue!65!black] at (5.3, 3.65) {LOS continuation ($c_f = 0$)};
+			\node[labelbox] at (3.65, 0.92) {1st--3rd scat.};
+			\node[labelbox] at (4.55, 1.82) {Cloud-base refl.\ ($R_{\mathrm{cloud}} f_{\mathrm{cloud}}$)};
+			\node[labelbox, text=red!75!black] at (6.8, 1.58) {Diffuse cloud trans.\ ($T_{\mathrm{diff}}, \sigma_{\mathrm{cld}}$)};
+			\node[labelbox] at (12.8, 1.55) {Downward trans.\ ($T_{\mathrm{dir}} + T_{\mathrm{diff}}$)};
+		\end{tikzpicture}
+		\caption{Ground-based observer below the cloud layer ($z_{\mathrm{obs}} < z_{\mathrm{base}}$) looking upward along a single line of sight where all radiative components merge onto the LOS prior to reaching the sensor.}
+		\label{fig:regime_a}
+	\end{subfigure}
+	\vspace{0.35cm}
+% =========================================================================
+% PANEL (b): OBSERVER ABOVE CLOUDS LOOKING UPWARD (SINGLE UPWARD LOS)
+% =========================================================================
+\begin{subfigure}[b]{\textwidth}
+	\centering
+	\begin{tikzpicture}[y=2.0cm]
+		\fill[skytop] (0,0) rectangle (15.5, 4.4);
+		\fill[cloudgray, opacity=0.88] (0, 1.45) rectangle (10.5, 2.45);
+		\draw[thick, gray!80!black] (0, 1.45) -- (10.5, 1.45);
+		\draw[thick, gray!80!black] (0, 2.45) -- (10.5, 2.45);
+		\fill[cloudgray, opacity=0.88] (12.3, 1.45) rectangle (15.5, 2.45);
+		\draw[thick, gray!80!black] (12.3, 1.45) -- (15.5, 1.45);
+		\draw[thick, gray!80!black] (12.3, 2.45) -- (15.5, 2.45);
+		
+		\fill[terrainbrown] (0,0) -- (0,0.5) -- (6.0,0.5) -- (8.8,1.9) -- (10.6,3.15) -- (12.2,1.2) -- (13.6,0.5) -- (15.5,0.5) -- (15.5,0) -- cycle;
+		\draw[very thick, brown!50!black] (0,0.5) -- (6.0,0.5) -- (8.8,1.9) -- (10.6,3.15) -- (12.2,1.2) -- (13.6,0.5) -- (15.5,0.5);
+		
+		\shade[inner color=amber!80, outer color=cloudgray, opacity=0.75] (4.3, 2.43) ellipse (0.85cm and 0.16cm);
+		\shade[inner color=amber!80, outer color=cloudgray, opacity=0.75] (8.75, 2.43) ellipse (0.75cm and 0.16cm);
+		
+		\node[lamp] (S1) at (3.6, 0.62) {};
+\node[lamp] (S2) at (8.75, 1.95) {};
+\node[lamp] (S3) at (10.6, 3.28) {};
+\node[obs] (Obs2) at (2.2, 3.1) {};
+
+\draw[los] (Obs2) -- (7.0, 4.3);
+
+\draw[directray] (S1) -- (3.95, 1.45);
+\draw[diffuseray] (3.95, 1.45) -- (4.3, 2.45);
+\draw[reflray] (4.3, 2.45) -- (3.8, 3.5);
+\draw[reflray] (3.8, 3.5) -- (Obs2);
+
+\draw[diffuseray] (S2) -- (8.75, 2.45);
+\draw[reflray] (8.75, 2.45) -- (5.0, 3.8);
+\draw[reflray] (5.0, 3.8) -- (Obs2);
+
+\draw[directray] (S3) -- (6.2, 4.1);
+\draw[reflray] (6.2, 4.1) -- (Obs2);
+
+\node[labelbox, anchor=west, font=\tiny\bfseries, text=gray!25!black] at (0.15, 2.26) {Cloud Top ($z_{\mathrm{top}}$)};
+\node[labelbox, anchor=west, font=\tiny\bfseries, text=gray!25!black] at (0.15, 1.64) {Cloud Base ($z_{\mathrm{base}}$)};
+\node[labelbox, align=center, font=\tiny\bfseries, text=blue!60!black] at (11.4, 1.95) {Cloud Gap\\$(1 - c_f)$};
+
+\node[labelbox, below=4pt of S1, font=\tiny\bfseries] {$S_1$ ($z_s < z_{\mathrm{base}}$)};
+\node[labelbox, left=4pt of S2] {$S_2$ (in cloud)};
+\node[labelbox, right=4pt of S3] {$S_3$ ($z_s > z_{\mathrm{top}}$)};
+\node[labelbox, left=4pt of Obs2, text=blue!75!black] {Obs ($z_{\mathrm{obs}} > z_{\mathrm{top}}$)};
+
+\node[labelbox, text=blue!70!black] at (2.8, 3.92) {Single upward LOS};
+\node[labelbox] at (4.5, 2.85) {Transmitted \& broadened ($T_{\mathrm{dir}} + T_{\mathrm{diff}}, \sigma_{\mathrm{cld}}$)};
+\node[labelbox] at (8.9, 3.95) {Above-cloud 1st--3rd scat.};
+\end{tikzpicture}
+\caption{Airborne or spaceborne observer above the cloud layer ($z_{\mathrm{obs}} > z_{\mathrm{top}}$) looking upward along a single line of sight.}
+\label{fig:regime_b}
+\end{subfigure}
+\end{figure*}
+\begin{figure*}[t]
+\ContinuedFloat
+\centering
+\tikzset{
+>=Stealth,
+font=\tiny,
+lamp/.style={circle, fill=amber!90!orange, draw=black, inner sep=2.2pt},
+obs/.style={circle, fill=blue!75!black, draw=white, thick, inner sep=2.8pt},
+los/.style={dashed, thick, blue!70!black},
+directray/.style={->, thick, orange!85!red},
+diffuseray/.style={->, thick, red!75!black, decorate, decoration={snake, amplitude=1.0pt, segment length=5.5pt, post length=4pt}},
+reflray/.style={->, thick, purple!75!black},
+labelbox/.style={fill=white, fill opacity=1.0, text opacity=1.0, draw=gray!45, thin, rounded corners=1.5pt, inner sep=1.6pt, font=\tiny}
+}
+\definecolor{amber}{rgb}{1.0, 0.75, 0.0}
+\definecolor{skytop}{rgb}{0.94, 0.97, 1.0}
+\definecolor{cloudgray}{rgb}{0.83, 0.86, 0.91}
+\definecolor{terrainbrown}{rgb}{0.76, 0.70, 0.62}
+
+% =========================================================================
+% PANEL (c): OBSERVER ABOVE CLOUDS LOOKING DOWNWARD (SINGLE COLLINEAR LOS)
+% =========================================================================
+\begin{subfigure}[b]{\textwidth}
+\centering
+\begin{tikzpicture}[y=2.0cm]
+\fill[skytop] (0,0) rectangle (15.5, 4.4);
+\fill[cloudgray, opacity=0.88] (0, 1.45) rectangle (11.2, 2.45);
+\draw[thick, gray!80!black] (0, 1.45) -- (11.2, 1.45);
+\draw[thick, gray!80!black] (0, 2.45) -- (11.2, 2.45);
+\fill[cloudgray, opacity=0.88] (12.8, 1.45) rectangle (15.5, 2.45);
+\draw[thick, gray!80!black] (12.8, 1.45) -- (15.5, 1.45);
+\draw[thick, gray!80!black] (12.8, 2.45) -- (15.5, 2.45);
+
+\fill[terrainbrown] (0,0) -- (0,0.5) -- (6.2,0.5) -- (8.3,1.95) -- (9.8,3.1) -- (11.2,1.15) -- (12.4,0.5) -- (15.5,0.5) -- (15.5,0) -- cycle;
+\draw[very thick, brown!50!black] (0,0.5) -- (6.2,0.5) -- (8.3,1.95) -- (9.8,3.1) -- (11.2,1.15) -- (12.4,0.5) -- (15.5,0.5);
+
+\shade[inner color=amber!80, outer color=cloudgray, opacity=0.75] (6.6, 2.43) ellipse (0.95cm and 0.16cm);
+
+\node[lamp] (S1) at (4.8, 0.62) {};
+\node[lamp] (S2) at (8.3, 1.98) {};
+\node[lamp] (S3) at (9.8, 3.23) {};
+\node[lamp] (S4) at (2.2, 0.62) {};
+\node[obs] (Obs2) at (11.8, 3.95) {};
+
+\draw[los] (Obs2) -- (6.6, 2.45);
+\draw[los, dotted, blue!55!black] (6.6, 2.45) -- (1.4, 0.95);
+\fill[red!80!black] (6.6, 2.45) circle (2.3pt);
+
+\draw[directray] (S1) -- (5.8, 1.45);
+\draw[diffuseray] (5.8, 1.45) -- (6.6, 2.45);
+\draw[diffuseray] (S2) -- (6.6, 2.45);
+\draw[directray] (S3) -- (6.6, 2.45);
+\draw[reflray] (6.6, 2.45) -- (11.68, 3.91);
+\draw[directray] (S4) -- (2.6, 1.3);
+\draw[reflray] (2.6, 1.3) -- (Obs2);
+
+\node[labelbox, anchor=west, font=\tiny\bfseries, text=gray!25!black] at (0.15, 2.26) {Cloud Top ($z_{\mathrm{top}}$)};
+\node[labelbox, anchor=west, font=\tiny\bfseries, text=gray!25!black] at (0.15, 1.64) {Cloud Base ($z_{\mathrm{base}}$)};
+\node[labelbox, align=center, font=\tiny\bfseries, text=blue!60!black] at (12.0, 1.95) {Cloud Gap\\$(1 - c_f)$};
+
+\node[labelbox, below=4pt of S1, font=\tiny\bfseries] {$S_1$ ($z_s < z_{\mathrm{base}}$)};
+\node[labelbox, right=4pt of S2] {$S_2$ (in cloud)};
+\node[labelbox, above=4pt of S3] {$S_3$ ($z_s > z_{\mathrm{top}}$)};
+\node[labelbox, below=4pt of S4, font=\tiny\bfseries] {$S_4$ (seen via $T_{\mathrm{dir}}$)};
+\node[labelbox, above=4pt of Obs2, font=\tiny\bfseries, text=blue!75!black] {Obs ($z_{\mathrm{obs}} > z_{\mathrm{top}}$)};
+
+\node[labelbox, text=blue!70!black] at (9.6, 3.68) {Single downward LOS};
+\node[labelbox] at (4.5, 2.85) {Cloud-top radiance ($c_f$; $T_{\mathrm{dir}} + T_{\mathrm{diff}}, \sigma_{\mathrm{cld}}$)};
+\node[labelbox] at (8.3, 2.78) {Upper refl.\ ($R_{\mathrm{cloud}}$)};
+\node[labelbox, text=blue!65!black] at (3.6, 1.85) {LOS continuation below cloud ($T_{\mathrm{dir}}$)};
+\node[labelbox] at (1.85, 1.15) {Sub-cloud scat.\ ($\times T_{\mathrm{dir}}$)};
+\end{tikzpicture}
+\caption{Airborne or spaceborne observer above the cloud layer ($z_{\mathrm{obs}} > z_{\mathrm{top}}$) looking downward along a single line of sight combining upward cloud-top radiance ($c_f$) with sub-cloud atmospheric scattering attenuated by the direct cloud transmittance $T_{\mathrm{dir}}$.}
+\label{fig:regime_c}
+\end{subfigure}
+
+	
+	% =========================================================================
+	% SHARED LEGEND BAR BELOW PANELS
+	% =========================================================================
+	\vspace{0.3cm}
+	\begin{tikzpicture}[>=Stealth, font=\scriptsize]
+		\draw[gray!65, fill=white, rounded corners=3pt] (0,0) rectangle (15.5, 1.15);
+		
+		\node[lamp] at (0.55, 0.82) {};
+		\node[anchor=west] at (0.85, 0.82) {Light source ($S_1$--$S_4$)};
+		
+		\node[obs] at (0.55, 0.33) {};
+		\node[anchor=west] at (0.85, 0.33) {Observer ($\mathrm{Obs}$)};
+		
+		\draw[directray] (4.8, 0.82) -- (5.65, 0.82);
+		\node[anchor=west] at (5.8, 0.82) {Direct / beam ray ($T_{\mathrm{dir}}$)};
+		
+		\draw[->, thick, red!75!black, decorate, decoration={snake, amplitude=1.1pt, segment length=4.2pt, post length=3.5pt}] (4.8, 0.33) -- (5.65, 0.33);
+		\node[anchor=west] at (5.8, 0.33) {Diffuse cloud transmission ($T_{\mathrm{diff}}$)};
+		
+		\draw[reflray] (10.5, 0.82) -- (11.35, 0.82);
+		\node[anchor=west] at (11.5, 0.82) {Scattered / reflected ray};
+		
+		\draw[los] (10.5, 0.33) -- (11.35, 0.33);
+		\node[anchor=west] at (11.5, 0.33) {Line of sight (LOS)};
+	\end{tikzpicture}
+	
+	\caption{Multi-regime radiative transfer configurations handled by \textbf{ILLUMINA} across a cloud layer $[z_{\mathrm{base}}, z_{\mathrm{top}}]$ with fractional cover $c_f$ over complex topography: \textbf{(a)} ground-based observer below clouds looking upward; \textbf{(b)} observer above clouds looking upward; and \textbf{(c)} observer above clouds looking downward along a single line of sight combining cloud-top radiance ($c_f$) and sub-cloud scattering attenuated by direct cloud transmittance $T_{\mathrm{dir}}$.}
+	\label{fig:illumina_cloud_regimes_fullpanels}
+\end{figure*}
+\begin{figure*}[t]
+	\centering
+	\begin{tikzpicture}[
+		>=Stealth,
+		font=\scriptsize,
+		stage/.style={rectangle, rounded corners=3pt, draw=black!75, thick, align=center, minimum height=0.85cm, inner sep=4pt},
+		pybox/.style={stage, fill=blue!10, draw=blue!60!black},
+		f90box/.style={stage, fill=orange!12, draw=orange!70!black},
+		cloudbox/.style={stage, fill=cyan!12, draw=cyan!60!black},
+		outbox/.style={stage, fill=green!12, draw=green!55!black},
+		groupbox/.style={rectangle, rounded corners=5pt, draw=gray!65, dashed, thick, inner sep=8pt},
+		arr/.style={->, thick, black!75}
+		]
+		
+		% =========================================================================
+		% PHASE 1: PYTHON PREPROCESSING (illum CLI)
+		% =========================================================================
+		\node[pybox, text width=3.1cm] (init) {\textbf{1. Initialization \& Domain}\\{\tiny \texttt{illum init / domain / warp}}\\DEM, land cover, sub-grid obstacles};
+		\node[pybox, text width=3.1cm, right=0.55cm of init] (inputs) {\textbf{2. Spectral \& Mie Inputs}\\{\tiny \texttt{illum inputs / alternate}}\\OPAC aerosols, SPDs, ground albedo};
+		\node[pybox, text width=3.1cm, right=0.55cm of inputs] (batches) {\textbf{3. Batch Generation}\\{\tiny \texttt{illum batches}}\\Generates \texttt{illumina.in} \& SLURM jobs};
+		
+		\draw[arr] (init) -- (inputs);
+		\draw[arr] (inputs) -- (batches);
+		
+		% =========================================================================
+		% PHASE 2: FORTRAN 90 RADIATIVE TRANSFER KERNEL (illumina.f90)
+		% =========================================================================
+		\node[f90box, text width=3.2cm, below=1.0cm of init] (precomp) {\textbf{4. Precomputation}\\{\tiny \texttt{transtoa.f}, \texttt{horizon.f}}\\Terrain gradients, TOA trans., adaptive $\mathrm{DFOV}_{\mathrm{eff}}$};
+		
+		\node[f90box, text width=3.2cm, right=0.45cm of precomp] (refl) {\textbf{5. Ground Reflections}\\{\tiny \texttt{anglesolide.f}, \texttt{cloudtrans.f90}}\\Precomputes Lambertian ground facets ($\rho=1$)};
+		
+		\node[cloudbox, text width=3.5cm, right=0.45cm of refl] (blur) {\textbf{6. Cloud-Layer Transfer}\\{\tiny \texttt{cloud\_layer\_transfer.f90}}\\Clear-sky entry illum.\ + Gaussian spread ($\sigma_{\mathrm{cld}}$)};
+		
+		\draw[arr] (batches.south) -- ++(0,-0.32) -| (precomp.north);
+		\draw[arr] (precomp) -- (refl);
+		\draw[arr] (refl) -- (blur);
+		
+		\node[f90box, text width=3.3cm, below=0.85cm of precomp] (direct) {\textbf{7. Direct Radiation}\\{\tiny \texttt{blocking.f}, \texttt{cloudtrans.f90}}\\Direct irradiance \& radiance ($\mathrm{DFOV}$)};
+		
+		\node[cloudbox, text width=3.5cm, right=0.45cm of direct] (ctop) {\textbf{8. Cloud-Top Radiance}\\{\tiny \texttt{compute\_cloudtop\_rad.f90}}\\Downward LOS above clouds ($z_{\mathrm{obs}} > z_{\mathrm{top}}$)};
+		
+		\node[f90box, text width=3.2cm, right=0.45cm of ctop] (los) {\textbf{9. Adaptive LOS March}\\{\tiny \texttt{illumina.f90} ($\Delta s_{k+1}=1.12\Delta s_k$)}\\Upward/downward voxels + cloud gaps $(1-c_f)$};
+		
+		\draw[arr] (blur.south) -- ++(0,-0.30) -| (direct.north);
+		\draw[arr] (direct) -- (ctop);
+		\draw[arr] (ctop) -- (los);
+		
+		\node[f90box, text width=3.3cm, below=0.85cm of direct] (scat1) {\textbf{10. 1st-Order Scattering}\\{\tiny \texttt{firstscat.f90}, \texttt{diffusion.f}}\\Direct ($\rho=0$), ground ($\rho=1$) \& cloud exit};
+
+		\node[f90box, text width=3.5cm, right=0.45cm of scat1] (octree) {\textbf{11. Mutualized Octree Grid}\\{\tiny \texttt{zone\_scat\_dual} (\texttt{zone\_scat.f90})}\\Single-pass 2nd \& 3rd order grids};
+
+		\node[f90box, text width=3.2cm, right=0.45cm of octree] (scat23) {\textbf{12. 2nd \& 3rd Scattering}\\{\tiny \texttt{secondscat.f90}, \texttt{thirdscat.f90}}\\Double \& triple scattering + \texttt{cloudtrans.f90}};
+
+		\draw[arr] (los.south) -- ++(0,-0.30) -| (scat1.north);
+		\draw[arr] (scat1) -- (octree);
+		\draw[arr] (octree) -- (scat23);
+
+		
+		% =========================================================================
+		% PHASE 3: OUTPUTS & POST-PROCESSING
+		% =========================================================================
+		\node[outbox, text width=4.8cm, below=1.0cm of $(scat1.south)!0.5!(octree.south)$] (f90out) {\textbf{13. Monochromatic Outputs}\\{\tiny \texttt{twodout.f}}\\Spectral radiance/irradiance (\texttt{.out}) \& source contribution map (\texttt{\_contrib\_tot.bin})};
+		
+		\node[outbox, text width=4.8cm, right=0.75cm of f90out] (post) {\textbf{14. Spectral Integration}\\{\tiny \texttt{illum extract}}\\Sensor-weighted broadband radiance \& spatial maps};
+		
+		\draw[arr] (scat23.south) -- ++(0,-0.32) -| (f90out.north);
+		\draw[arr] (f90out) -- (post);
+		
+		% =========================================================================
+		% BACKGROUND GROUPING CONTAINERS
+		% =========================================================================
+		\begin{scope}[on background layer]
+			\node[groupbox, fill=blue!3, fit=(init)(inputs)(batches), label={[font=\scriptsize\bfseries, text=blue!60!black]above:Python Preprocessing Layer (\texttt{illum} CLI)}] {};
+			\node[groupbox, fill=orange!3, fit=(precomp)(refl)(blur)(direct)(ctop)(los)(scat1)(octree)(scat23), label={[font=\scriptsize\bfseries, text=orange!70!black]above:Fortran 90 Radiative Transfer Core (\texttt{bin/illumina})}] {};
+			\node[groupbox, fill=green!3, fit=(f90out)(post), label={[font=\scriptsize\bfseries, text=green!50!black]above:Outputs \& Post-Processing}] {};
+		\end{scope}
+		
+	\end{tikzpicture}
+	\caption{Architectural workflow and modular organigram of \textbf{ILLUMINA v3}, illustrating the Python preprocessing pipeline, the Fortran 90 radiative transfer kernel (highlighting the two-stage cloud-layer transfer and cloud-top radiance modules in cyan alongside adaptive multiple-scattering routines), and final spectral post-processing.}
+	\label{fig:illumina_organigram}
+\end{figure*}
+
+\begin{table*}[t]
+	\centering
+	\caption{Summary of spatial, topographic, geometric, and atmospheric optical variables used in \textbf{ILLUMINA v3} (Part 1 of 2).}
+	\label{tab:nomenclature_part1}
+	\small
+	\setlength{\tabcolsep}{5pt}
+	\begin{tabular}{llp{10.2cm}}
+		\toprule
+		\textbf{Symbol} & \textbf{Units} & \textbf{Physical Definition} \\
+		\midrule
+		\multicolumn{3}{l}{\textit{\textbf{Spatial Grid, Topography, and Viewing Geometry}}} \\
+		$\lambda, \Delta\lambda$ & $\mathrm{nm}$ & Central wavelength and spectral bin bandwidth \\
+		$\Delta x, \Delta y$ & $\mathrm{m}$ & Horizontal grid cell dimensions ($512 \times 512$ domain) \\
+		$z_{\mathrm{ground}}, z_{\mathrm{obs}}$ & $\mathrm{m}$ & Digital Elevation Model (DEM) terrain altitude and observer altitude \\
+		$h_{\mathrm{lamp}}, z_s$ & $\mathrm{m}$ & Luminaire mounting height above ground and 3D source altitude ($z_{\mathrm{ground}} + h_{\mathrm{lamp}}$) \\
+		$\epsilon, \phi$ & $\mathrm{deg}$ & Observer line-of-sight (LOS) elevation angle ($\in [-90^\circ, 90^\circ]$) and azimuth angle \\
+		$\theta_z$ & $\mathrm{rad}$ & Zenith angle measured from the upward vertical \\
+		$\Delta s, D_{\mathrm{LOS}}$ & $\mathrm{m}$ & Adaptive LOS integration step length and total slant range to cloud top or terrain \\
+$\mathrm{DFOV}$ & $\mathrm{rad}$ & User-defined half-angle of the sensor direct field of view \\
+		$\Omega_{\mathrm{fov}}, \Omega_{\mathrm{obj}}, \Omega_{\mathrm{surf}}$ & $\mathrm{sr}$ & Sensor field-of-view solid angle, entrance pupil solid angle, and tilted terrain facet solid angle \\
+		$A_{\mathrm{obj}}, D_{\mathrm{obj}}$ & $\mathrm{m^2}, \mathrm{m}$ & Sensor entrance pupil collecting area ($\pi(D_{\mathrm{obj}}/2)^2$) and aperture diameter \\
+		$\tan\alpha_x, \tan\alpha_y$ & --- & Local terrain slopes along the $x$ and $y$ axes \\
+		$\vec{n}_{\mathrm{surf}}$ & --- & Upward-pointing normal vector to a tilted terrain facet ($-\tan\alpha_x, -\tan\alpha_y, 1$) \\
+		$\Delta z_{\mathrm{curv}}, R_\oplus$ & $\mathrm{m}$ & Earth-curvature elevation drop ($d^2/(2R_\oplus)$) and mean Earth radius ($6371\,\mathrm{km}$) \\
+		$H_{\mathrm{obs}}, d_{\mathrm{ref}}, f_{\mathrm{fill}}$ & $\mathrm{m}, \mathrm{m}, \text{---}$ & Mean sub-grid obstacle height, horizontal mean free path, and obstacle filling factor ($\in [0, 1]$) \\
+		$F_o, f_{\mathrm{block}}$ & --- & Satellite inventory obstacle escape factor and two-way path blocking factor $(1-f_{\mathrm{fill},1})(1-f_{\mathrm{fill},2})h$ \\
+		\midrule
+		\multicolumn{3}{l}{\textit{\textbf{Atmospheric Optics and Multiple Scattering}}} \\
+		$P_0, H_m, H_a, H_l$ & $\mathrm{kPa}, \mathrm{m}$ & Ground air pressure and vertical scale heights for molecules ($8000\,\mathrm{m}$), boundary aerosols, and elevated aerosols \\
+		$\tau_a, \tau_l, \alpha_a, \alpha_l$ & --- & Spectral aerosol optical depths (AOD) and \AA ngstr\"om exponents for both aerosol populations \\
+		$T_m, T_a, T_l, T_{\mathrm{atm}}$ & --- & Molecular, boundary-aerosol, elevated-aerosol, and total clear-sky Beer--Lambert transmittances ($T_m T_a T_l$) \\
+		$\psi$ & $\mathrm{rad}$ & Scattering angle between incident and outgoing ray directions \\
+		$\beta_{\mathrm{scat}}, \sigma_i, p_i(\psi)$ & $\mathrm{m^{-1}\,sr^{-1}}, \mathrm{m^2}, \mathrm{sr^{-1}}$ & Angular volume scattering coefficient, scattering cross-sections, and normalized phase functions ($i \in \{m, a, l\}$) \\
+		$R_{\mathrm{scat}}, d_{\mathrm{near}}$ & $\mathrm{m}$ & Multiple-scattering ellipsoidal action radius ($10\,\mathrm{km}$) and distance to nearest focus $\min(d_1, d_2)$ \\
+		$\Delta x_{\min,2}, \Delta x_{\min,3}$ & $\mathrm{m}$ & Adaptive octree minimum leaf cell sizes for 2nd-order ($\max(300, 0.08\Delta x)$) and 3rd-order ($\max(1600, 0.40\Delta x)$) scattering \\
+		\bottomrule
+	\end{tabular}
+\end{table*}
+
+\begin{table*}[t]
+	\centering
+	\caption{Summary of cloud-layer and radiative output variables used in \textbf{ILLUMINA v3} (Part 2 of 2).}
+	\label{tab:nomenclature_part2}
+	\small
+	\setlength{\tabcolsep}{5pt}
+	\begin{tabular}{llp{10.2cm}}
+		\toprule
+		\textbf{Symbol} & \textbf{Units} & \textbf{Physical Definition} \\
+		\midrule
+		\multicolumn{3}{l}{\textit{\textbf{Cloud Layer and Radiative Output Quantities}}} \\
+		$z_{\mathrm{base}}, z_{\mathrm{top}}$ & $\mathrm{m}$ & Cloud-layer base and top altitudes \\
+		$c_t, c_f$ & --- & Cloud morphological type ($\in \{1,\dots,5\}$) and fractional cloud cover ($\in [0, 1]$) \\
+		$R_{\mathrm{cloud}}, \tau_c, \tau_{\mathrm{eff}}, g$ & --- & Directional cloud albedo, vertical cloud optical depth, slant optical depth, and droplet asymmetry factor ($0.85$) \\
+		$T_{\mathrm{dir}}, T_{\mathrm{diff}}$ & --- & Direct (ballistic/uncollided) and diffuse cloud-layer transmittances \\
+		$\sigma_{\mathrm{cld}}, G_{\sigma_{\mathrm{cld}}}$ & $\mathrm{m}, \mathrm{m^{-2}}$ & Gaussian radiative diffusion broadening radius and normalized 2D spatial diffusion kernel \\
+		$f_{\mathrm{cloud}}, s_{\mathrm{cloud}}$ & ---, $\mathrm{mag\,arcsec^{-2}\,\%^{-1}}$ & Empirical partial-cloud amplification factor and SQM cloud-cover slope ($-0.013$) \\
+		$\Phi_s, \Phi_{\mathrm{inc}}, \Phi_{\mathrm{entry}}^{\mathrm{diff}}, \Phi_{\mathrm{exit}}$ & $\mathrm{W\,nm^{-1}}$ & Source radiant flux, ground incident flux, cloud-entry diffuse flux, and cloud-exit diffuse flux \\
+		$P(\theta_z), \rho_g$ & $\mathrm{sr^{-1}}, \text{---}$ & Normalized luminaire zenithal intensity distribution and spectral ground Lambertian albedo \\
+		$I_{\mathrm{refl}}$ & $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$ & Lambertian ground-reflected spectral radiance ($[\rho_g/\pi]\,\Phi_{\mathrm{inc}}$) \\
+		$E_{\mathrm{dir,src}}, E_{\mathrm{dir,refl}}$ & $\mathrm{W\,m^{-2}\,nm^{-1}}$ & Direct spectral irradiance at the sensor from sources (\texttt{irdirect}) and ground reflections (\texttt{irrdirect}) \\
+				$f_{\mathrm{cov},sr}, \Omega_{\mathrm{fov,dir}}$ & ---, $\mathrm{sr}$ & Fractional pixel-FOV area overlap and direct sensor acceptance solid angle $2\pi(1 - \cos\mathrm{DFOV})$ \\
+		
+		$L_{\mathrm{dir,src}}, L_{\mathrm{dir,refl}}$ & $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$ & Direct beam-averaged spectral radiance from sources (\texttt{direct}) and ground reflections (\texttt{rdirect}) \\
+		$L_{\mathrm{cld}}, L_{\mathrm{diff}}^{(k)}, L_{\mathrm{diff,tot}}, L_{\mathrm{tot}}$ & $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$ & Cloud radiance (\texttt{fctcld}), $k$-th order scattered radiance, total diffuse radiance, and total radiance \\
+		$M_{\mathrm{contrib}}(x, y)$ & $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$ & Spatially resolved pixel-by-pixel radiance contribution map (\texttt{\_contrib\_tot.bin}) \\
+		\bottomrule
+	\end{tabular}
+\end{table*}
+
+
+
+\begin{thebibliography}{9}
+	
+	\bibitem[Aub\'e and Simoneau(2018)]{Aube2018}
+	Aub\'e, M., Simoneau, A., 2018.
+	New features to the night sky radiance model ILLUMINA: Hyperspectral support, improved obstacles and cloud reflection.
+	\textit{Journal of Quantitative Spectroscopy and Radiative Transfer} 211, 25--34.
+	
+	\bibitem[Davis et~al.(1997)]{Davis1997}
+	Davis, A., Winker, D., Marshak, A., Spinhirne, J., Cahalan, R., Love, S., Melfi, S., Wiscombe, W., 1997.
+	Off-beam lidar: An emerging technique in cloud remote sensing based on radiative Green-function theory in the diffusion domain.
+	\textit{Physics and Chemistry of the Earth} 22(3--4), 255--260.
+	
+	\bibitem[Joseph et~al.(1976)]{Joseph1976}
+	Joseph, J.~H., Wiscombe, W.~J., Weinman, J.~A., 1976.
+	The Delta-Eddington approximation for radiative flux transfer.
+	\textit{Journal of the Atmospheric Sciences} 33(12), 2452--2459.
+	
+	\bibitem[\'Sci\k{e}\.zor(2020)]{Sciezor2020}
+	\'Sci\k{e}\.zor, T., 2020.
+	The impact of clouds on the brightness of the night sky.
+	\textit{Journal of Quantitative Spectroscopy and Radiative Transfer} 247, 106962.
+	
+	\bibitem[Shapiro(1982)]{Shapiro1982}
+	Shapiro, R., 1982.
+	Solar radiative flux calculations from standard surface meteorological observations.
+	Scientific Report No.~1, AFGL-TR-82-0039, Air Force Geophysics Laboratory.
+	
+\end{thebibliography}
+
+\end{document}
