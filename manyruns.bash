@@ -1,5 +1,7 @@
 #!/bin/sh
-
+# this script aim to manage a large number of tasks to submit to slurm workload manager when slurm have a
+# limit number of task per users. Here we assume that the maximum number is 1000. You can change that hard
+# coded number to fit your own slurm configuration.
 if [[ $# -ne 1 ]]; then
     >&2 echo "The command expect a prefix. Don't put a wildcard in there ! (*)"
     exit 1
