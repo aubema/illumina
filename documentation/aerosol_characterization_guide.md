@@ -40,6 +40,6 @@ Users can combine any components by specifying their particle density ($\text{pa
 Aerosol components are mixed to obtain the resulting **Single Scattering Albedo** ($\text{SSA}$) and **Scattering Phase Function** ($\text{PF}$):
 
 
-$$\text{SSA} = \frac{\sum_i N_i \cdot \text{scat\_coef}_i}{\sum_i N_i \cdot \text{ext\_coef}_i}$$
+$$\text{SSA} = \frac{\sum_i N_i \cdot \sigma_{\text{scat},i}}{\sum_i N_i \cdot \sigma_{\text{ext},i}}$$
 
 $$\text{PF}(\theta) = \sum_i N_i \cdot \text{PF}_i(\theta) \quad \text{(normalized)}$$
