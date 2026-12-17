@@ -346,7 +346,7 @@ program illumina
    pclimg3 = basenm(1:lenbase)//'_pcl3.bin'
 
    open(unit=2, file=outfile, status='unknown')
-   write(2,*) "ILLUMINA version 3.0-adaptive"
+   write(2,*) "ILLUMINA version 3.0.0"
    write(2,*) 'FILE USED:'
    write(2,*) mnaf, diffil
    print '(a, f0.1, a, f0.1)', 'Wavelength (nm) = ', lambda, ' Aerosol optical depth = ', taua
