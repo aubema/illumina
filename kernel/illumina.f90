@@ -1201,12 +1201,12 @@ program illumina
                            irefl_val = 0.D0
                            idif1     = 0.D0
                            icloud    = 0.D0
-call firstscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, z_sr, &
-     x_obs, y_obs, z_obs, iz, lamplu, ofill, srefl, drefle, reflsiz, obsH, &
-     altsol, inclix, incliy, pvalno, stype, tranam, tabs, tranaa, tranal, &
-     secdif, secdil, fdifan, fdifl, haer, hlay, dx, dy, nbx, nby, cloudt, &
-     cloudbase, cloudtop, cloudfrac, omefov, scal, portio, idif1, icloud, &
-     irefl_val, fl_cloud_exit)
+                           call firstscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, z_sr, &
+                              x_obs, y_obs, z_obs, iz, lamplu, ofill, srefl, drefle, reflsiz, obsH, &
+                              altsol, inclix, incliy, pvalno, stype, tranam, tabs, tranaa, tranal, &
+                              secdif, secdil, fdifan, fdifl, haer, hlay, dx, dy, nbx, nby, cloudt, &
+                              cloudbase, cloudtop, cloudfrac, omefov, scal, portio, idif1, icloud, &
+                              irefl_val, fl_cloud_exit)
                            itoclou       = itoclou + icloud
                            src_cld(isrc) = src_cld(isrc) + icloud
                            itodif1       = itodif1 + idif1
