@@ -149,7 +149,7 @@ program illumina
    parameter (pix4=4.D0*pi)
 
    ! Noms des fichiers d'entree et de sortie
-   character*72 mnaf, diffil, outfile, pclimg1, pclimg2, pclimg3, basenm
+   character*72 mnaf, diffil, outfile, pclimg, basenm
    character*72 pafile, lufile, alfile, ohfile, odfile, offile, vifile, layfile
    character*3 lampno
    character*256 line_in
@@ -341,9 +341,7 @@ program illumina
    lenbase = index(basenm, ' ') - 1
    mnaf    = basenm(1:lenbase)//'_topogra.bin'
    outfile = basenm(1:lenbase)//'.out'
-   pclimg1 = basenm(1:lenbase)//'_pcl1.bin'
-   pclimg2 = basenm(1:lenbase)//'_pcl2.bin'
-   pclimg3 = basenm(1:lenbase)//'_pcl3.bin'
+   pclimg = basenm(1:lenbase)//'_pcl.bin'
 
    open(unit=2, file=outfile, status='unknown')
    write(2,*) "ILLUMINA version 3.0.0"
@@ -419,7 +417,7 @@ program illumina
    portio   = 0.D0
    fctcld   = 0.D0
    ometif   = 0.D0
-   omefov   = 0.D0
+   omefov   = 1.D-8
    hh       = 1.D0
    flux_all = 0.D0
    itodif1  = 0.D0
@@ -831,7 +829,7 @@ program illumina
 
    if (verbose .ge. 1) print*, 'Total active sources (lamps + cloud exit cells):', nsrc_act
 
-   omefov = 0.00000001D0
+
    z_obs  = z_o + altsol(x_obs, y_obs)
    rx_obs = dble(x_obs) * dx
    ry_obs = dble(y_obs) * dy
@@ -908,6 +906,7 @@ program illumina
             t_diff_obs = 0.D0
          else
             anglez = idnint(rad2deg * zenith) + 1
+            anglez = max(1, min(181, anglez))
             P_dir  = pvalno(anglez, stype)
             call cloudtrans(z_s, z_obs, zenith, cloudt, cloudbase, cloudtop, cloudfrac, t_dir_obs, t_diff_obs)
             if (((z_obs .lt. cloudbase) .and. (z_s .ge. cloudbase)) .or. &
@@ -1452,7 +1451,6 @@ program illumina
          y_s = src_y(isrc)
          contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + src_fctcld(isrc)
       enddo
-   else
       fctcld = 0.D0
    endif
 
@@ -1462,10 +1460,15 @@ program illumina
    print*, 'Sum contribution map / Total radiance (W/str/m**2/nm):', sumcontri, ' / ', &
           direct + rdirect + (flux_total + fctcld) / (omefov * pi * (diamobj / 2.D0)**2)
    print*, 'Saving contribution maps (W/str/m**2/nm)...'
-   pclimg1 = basenm(1:lenbase)//'_contrib_tot.bin'
+   pclimg = basenm(1:lenbase)//'_pcl.bin'
    ! Conversion de la carte de contribution en fraction de radiance totale
-   contrimap_tot(1:nbx, 1:nby) = contrimap_tot(1:nbx, 1:nby) / sumcontri
-   call twodout(nbx, nby, pclimg1, contrimap_tot)
+   if (sumcontri .gt. 0.D0) then
+      contrimap_tot(1:nbx, 1:nby) = contrimap_tot(1:nbx, 1:nby) / sumcontri
+   else
+      contrimap_tot(1:nbx, 1:nby) = 0.D0
+   endif
+   
+   call twodout(nbx, nby, pclimg, contrimap_tot)
 
    print*, 'flux1', flux_total_1
    print*, 'flux2', flux_total_2
@@ -1521,6 +1524,7 @@ program illumina
    if (allocated(src_c1)) deallocate(src_c1, src_c2, src_c3, src_cld, src_fctcld)
    if (allocated(refl_isrc)) deallocate(refl_isrc, refl_x, refl_y, refl_rx, refl_ry, refl_z, refl_irefl)
    if (allocated(src_refl_start)) deallocate(src_refl_start, src_refl_end)
+   if (allocated(src_lu_orig)) deallocate(src_lu_orig)
    if (allocated(c2_valid)) then
       deallocate(c2_valid, c2_ds2, c2_dist, c2_ux, c2_uy, c2_uz, c2_atten, c2_pdif, c2_cld_fac)
    endif

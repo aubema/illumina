@@ -182,12 +182,12 @@ def extract(exec_dir, contrib=False, params=(), full=False, profile=False):
                     contributions[key] = copy(MSDOpen(blank))
 
                 if oname == basename + ".out":
-                    contrib_files = [s for s in filenames if "contrib_tot.bin" in s]
+                    contrib_files = [s for s in filenames if "pcl.bin" in s]
                     if not contrib_files:
                         contrib_files = [s for s in filenames if "pcl.bin" in s]
                     pcl_name = contrib_files[0]
                 else:
-                    pcl_name = "_".join([basename, "contrib_tot", params_name + ".bin"])
+                    pcl_name = "_".join([basename, "pcl", params_name + ".bin"])
                     if not os.path.isfile(os.path.join(dirpath, pcl_name)):
                         pcl_name = "_".join([basename, "pcl", params_name + ".bin"])
                 pcl_path = os.path.join(dirpath, pcl_name)

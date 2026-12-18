@@ -372,7 +372,7 @@ def batches(
             f.write("./illumina\n")
             f.write(f"mv {exp_name}.out {exp_name}_{unique_ID}.out\n")
             f.write(
-                f"mv {exp_name}_contrib_tot.bin {exp_name}_contrib_tot_{unique_ID}.bin\n"
+                f"mv {exp_name}_pcl.bin {exp_name}_pcl_{unique_ID}.bin\n"
             )
      
 
