@@ -1458,8 +1458,13 @@ program illumina
 
    ! Conversion de la carte de contribution en radiance (W/str/m^2/nm) et exportation (_contrib_tot.bin)
    contrimap_tot(1:nbx, 1:nby) = contrimap_tot(1:nbx, 1:nby) / (omefov * pi * (diamobj / 2.D0)**2)
+   sumcontri = sum(contrimap_tot(1:nbx, 1:nby))
+   print*, 'Sum contribution map / Total radiance (W/str/m**2/nm):', sumcontri, ' / ', &
+          direct + rdirect + (flux_total + fctcld) / (omefov * pi * (diamobj / 2.D0)**2)
    print*, 'Saving contribution maps (W/str/m**2/nm)...'
    pclimg1 = basenm(1:lenbase)//'_contrib_tot.bin'
+   ! Conversion de la carte de contribution en fraction de radiance totale
+   contrimap_tot(1:nbx, 1:nby) = contrimap_tot(1:nbx, 1:nby) / sumcontri
    call twodout(nbx, nby, pclimg1, contrimap_tot)
 
    print*, 'flux1', flux_total_1
@@ -1470,9 +1475,7 @@ program illumina
       write(*,2002) flux_total_2 / flux_total_1, flux_total_3 / flux_total_1
    endif
 
-   sumcontri = sum(contrimap_tot(1:nbx, 1:nby))
-   print*, 'Sum contribution map / Total radiance (W/str/m**2/nm):', sumcontri, ' / ', &
-          direct + rdirect + (flux_total + fctcld) / (omefov * pi * (diamobj / 2.D0)**2)
+
 
    ! Affichage et ecriture des eclairements (W/m^2/nm) et radiances (W/sr/m^2/nm) finaux
    if (verbose .ge. 1) print*, '====================================================='
