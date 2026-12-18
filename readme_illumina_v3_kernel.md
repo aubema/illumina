@@ -33,6 +33,7 @@ Version 3.0 (`v3.0`) introduces major performance optimizations—including an a
 - **Precomputed 2nd-Scattering Cache (`precompute_c2_cache` / `secondscat_cached`)**: Caches LOS-to-voxel geometry, transmittances, and phase functions along the line of sight, with distance-based striding (`d_far`, `stride_step`).
 - **Optimized 3rd-Scattering Kernel (`thirdscat.f90`)**: Filters valid atmospheric voxels upfront, precomputes $O(N)$ source-to-voxel fluxes and voxel-to-observer gains, and short-circuits terrain blocking above maximum relief (`z_max_terr`).
 - **Dual-Zone Octree Subdivision (`zone_scat_dual`)**: Simultaneously builds 2nd- and 3rd-order scattering voxel grids in a single octree pass.
+- **Cloud Layer Radiative Transfer**
 
 ---
 
