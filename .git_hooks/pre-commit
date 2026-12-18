@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 
-from datetime import datetime as dt
+from datetime import datetime as dt, timezone
 
 from git import Repo
 
@@ -16,7 +16,7 @@ parts = version.split(".")[:3]
 if repo.active_branch.name == "master":
     parts[2] = str(int(parts[2]) + 1)
 else:
-    parts.append(dt.utcnow().strftime("%Y%m%d.%H%M%S%f")[:-4])
+    parts.append(dt.now(timezone.utc).strftime("%Y%m%d.%H%M%Sf")[:-4])            
 
 with open("illum/__init__.py", "w") as f:
     f.write(content.replace(version, ".".join(parts)))
