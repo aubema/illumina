@@ -181,20 +181,39 @@ def extract(exec_dir, contrib=False, params=(), full=False, profile=False):
 
                     contributions[key] = copy(MSDOpen(blank))
 
+               
                 if oname == basename + ".out":
                     contrib_files = [s for s in filenames if "pcl.bin" in s]
                     if not contrib_files:
-                        contrib_files = [s for s in filenames if "pcl.bin" in s]
+                        continue
                     pcl_name = contrib_files[0]
                 else:
                     pcl_name = "_".join([basename, "pcl", params_name + ".bin"])
-                    if not os.path.isfile(os.path.join(dirpath, pcl_name)):
-                        pcl_name = "_".join([basename, "pcl", params_name + ".bin"])
                 pcl_path = os.path.join(dirpath, pcl_name)
+                if not os.path.isfile(pcl_path):
+                    continue
+
                 pcl_data = load_bin(pcl_path)
                 if pcl_data.sum() > 0:
                     pcl_data *= val / pcl_data.sum()
-                contributions[key][n_layer] += pcl_data
+
+                target = contributions[key][n_layer]
+                ty, tx = target.shape
+                py, px = pcl_data.shape
+                if (py, px) == (ty, tx):
+                    patch = pcl_data
+                elif py >= ty and px >= tx:
+                    by = (py - ty) // 2
+                    bx = (px - tx) // 2
+                    patch = pcl_data[by : by + ty, bx : bx + tx]
+                else:
+                    raise ValueError(
+                        f"pcl_data {pcl_data.shape} smaller than target {target.shape} "
+                        f"for key={key!r} layer={n_layer} ({pcl_path})"
+                    )
+                contributions[key][n_layer] += patch                
+                
+                
 
 
 
