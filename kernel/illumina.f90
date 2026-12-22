@@ -894,6 +894,8 @@ program illumina
    n_contrib_ref     = 0
    fctcld_irr_diff   = 0.D0
    scale_irr_to_flux = omefov * pi * (diamobj / 2.D0)**2
+   down_above_cld    = (cloudt .ge. 1) .and. (cloudt .le. 5) .and. (cloudfrac .gt. 0.D0) .and. &
+                       (z_obs .gt. cloudtop) .and. (iz .lt. 0.D0)
 
    if (verbose .ge. 1) print*, ' Calculating obtrusive light...'
 
@@ -964,7 +966,8 @@ program illumina
                                  (t_diff_obs * (dabs(dcos(zenith)) / pi)) * omega * &
                                  (1.D0 - ff1) * (1.D0 - ff2) * hh
                fctcld_irr_diff = fctcld_irr_diff + diff_irr_lamp
-               if ((cloudt .ne. 0) .and. (cloudfrac .gt. 0.D0) .and. (z_obs .lt. cloudbase)) then
+               if ((cloudt .ne. 0) .and. (cloudfrac .gt. 0.D0) .and. &
+                   ((z_obs .lt. cloudbase) .or. down_above_cld)) then
                   contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + diff_irr_lamp * scale_irr_to_flux
                endif
             endif
@@ -1057,7 +1060,8 @@ program illumina
                diff_irr_refl   = irefl1 * t_diff_obs * omega * transa * transm * transl * &
                                  hh * (1.D0 - ff1) * (1.D0 - ff2)
                fctcld_irr_diff = fctcld_irr_diff + diff_irr_refl
-               if ((cloudt .ne. 0) .and. (cloudfrac .gt. 0.D0) .and. (z_obs .lt. cloudbase)) then
+               if ((cloudt .ne. 0) .and. (cloudfrac .gt. 0.D0) .and. &
+                   ((z_obs .lt. cloudbase) .or. down_above_cld)) then
                   contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + diff_irr_refl * scale_irr_to_flux
                endif
             endif
@@ -1100,8 +1104,7 @@ program illumina
       itoclou        = 0.D0
       fctcld         = 0.D0
       fctcld_dn      = 0.D0
-      down_above_cld = (cloudt .ge. 1) .and. (cloudt .le. 5) .and. (cloudfrac .gt. 0.D0) .and. &
-                       (z_obs .gt. cloudtop) .and. (iz .lt. 0.D0)
+
       up_below_cld   = (cloudt .ge. 1) .and. (cloudt .le. 5) .and. (cloudfrac .gt. 0.D0) .and. &
                        (z_obs .lt. cloudbase) .and. (iz .gt. 0.D0)
       hit_cloudbase  = .false.
@@ -1219,7 +1222,7 @@ program illumina
                               endif
                            enddo
                         else
-                           src_fctcld(1) = src_fctcld(1) + fctcld_dn
+                           if (nsrc_act .ge. 1) src_fctcld(1) = src_fctcld(1) + fctcld_dn
                         endif
                      endif
                   endif
@@ -1538,8 +1541,13 @@ program illumina
          contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + src_fctcld(isrc) * cloud_factor
       enddo
    elseif (down_above_cld .and. (cloudfrac .gt. 0.D0)) then
-      ! Pour garantir sumcontri == Total radiance, on n'ajoute pas src_fctcld tant que fctcld est remis a 0
-      fctcld = 0.D0
+      cloud_factor = 10.D0**(0.4D0 * (100.D0 - cloudfrac) * cloudslope)
+      fctcld       = fctcld * cloud_factor + fctcld_irr_diff * scale_irr_to_flux
+      do isrc = 1, nsrc_act
+         x_s = src_x(isrc)
+         y_s = src_y(isrc)
+         contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + src_fctcld(isrc) * cloud_factor
+      enddo
    endif
 
    ! Conversion de la carte de contribution en radiance (W/str/m^2/nm) et exportation (_contrib_tot.bin)
@@ -1610,8 +1618,8 @@ program illumina
    ! Liberation de tous les tableaux dynamiques alloues
    if (allocated(src_x)) deallocate(src_x, src_y, src_stype, src_rx, src_ry, src_z, src_lu, src_lu_orig)
    if (allocated(src_c1)) deallocate(src_c1, src_c2, src_c3, src_cld, src_fctcld)
-   if (allocated(refl_isrc)) deallocate(refl_isrc, refl_x, refl_y, refl_rx, refl_ry, refl_z, refl_irefl)
    if (allocated(src_refl_start)) deallocate(src_refl_start, src_refl_end)
+   if (allocated(refl_isrc)) deallocate(refl_isrc, refl_x, refl_y, refl_rx, refl_ry, refl_z, refl_irefl)
    if (allocated(c2_valid)) then
       deallocate(c2_valid, c2_ds2, c2_dist, c2_ux, c2_uy, c2_uz, c2_atten, c2_pdif, c2_cld_fac)
    endif

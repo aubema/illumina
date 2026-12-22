@@ -43,6 +43,7 @@ subroutine compute_cloudtop_rad(x_ct, y_ct, rx_ct, ry_ct, cloudtop, cloudbase, c
    real*8 cf, rad2deg, r_horiz2, dist2, distd, zenith, zen_inc, cos_z
    real*8 transm, transa, transl, hh, ff1, ff2, block_fac, p_dir, rcloud
    real*8 fl_contrib, dist_obs_ct, zen_obs, att_obs_ct, scale_flux
+   integer n_sub_matched
    real*8 fctcld_trans, tot_lu_sub, w_sub, dx_dy, min_dist2
 
    fctcld     = 0.D0
@@ -70,9 +71,10 @@ subroutine compute_cloudtop_rad(x_ct, y_ct, rx_ct, ry_ct, cloudtop, cloudbase, c
    scale_flux = omefov * pi * (diamobj / 2.D0)**2 * att_obs_ct
 
    ! --- 1. Flux diffus ascendant emergeant du sommet du nuage (fl_cloud_exit) ---
-   fl_contrib   = fl_cloud_exit(x_ct, y_ct) / dx_dy
-   fctcld_trans = (fl_contrib / pi) * scale_flux
-   tot_lu_sub   = 0.D0
+   fl_contrib    = fl_cloud_exit(x_ct, y_ct) / dx_dy
+   fctcld_trans  = (fl_contrib / pi) * scale_flux
+   tot_lu_sub    = 0.D0
+   n_sub_matched = 0
    if (fctcld_trans .gt. 0.D0) then
       do isrc = 1, nsrc_act
          if ((src_z(isrc) .le. cloudtop) .and. (src_stype(isrc) .gt. 0)) then
@@ -87,6 +89,7 @@ subroutine compute_cloudtop_rad(x_ct, y_ct, rx_ct, ry_ct, cloudtop, cloudbase, c
                r_horiz2         = (rx_ct - src_rx(isrc))**2 + (ry_ct - src_ry(isrc))**2
                w_sub            = (src_lu_orig(isrc) / max(dx_dy, r_horiz2 + (cloudtop - src_z(isrc))**2)) / tot_lu_sub
                src_fctcld(isrc) = src_fctcld(isrc) + fctcld_trans * w_sub
+               n_sub_matched    = n_sub_matched + 1
             endif
          enddo
       endif
@@ -121,11 +124,12 @@ subroutine compute_cloudtop_rad(x_ct, y_ct, rx_ct, ry_ct, cloudtop, cloudbase, c
       call transmita(zenith, z_s, cloudtop, distd, hlay, transl, tranal)
 
       anglez = idnint(rad2deg * zenith) + 1
+      anglez = max(1, min(181, anglez))
       p_dir  = pvalno(anglez, stype)
       call cloudreflectance(zen_inc, cloudt, rcloud)
 
       fl_contrib       = lamplu(x_s, y_s, stype) * p_dir * (cos_z / dist2) * transm * transa * transl * &
-                         block_fac * rcloud * cf
+                         block_fac * rcloud
       src_fctcld(isrc) = src_fctcld(isrc) + (fl_contrib / pi) * scale_flux
    enddo
 
@@ -157,15 +161,14 @@ subroutine compute_cloudtop_rad(x_ct, y_ct, rx_ct, ry_ct, cloudtop, cloudbase, c
       call transmita(zenith, z_sr, cloudtop, distd, haer, transa, tranaa)
       call transmita(zenith, z_sr, cloudtop, distd, hlay, transl, tranal)
       call cloudreflectance(zen_inc, cloudt, rcloud)
-
       fl_contrib       = refl_irefl(irefl_idx) * dx_dy * (cos_z / dist2) * transm * transa * transl * &
-                         block_fac * rcloud * cf
+                         block_fac * rcloud
       src_fctcld(isrc) = src_fctcld(isrc) + (fl_contrib / pi) * scale_flux
    enddo
 
    ! Somme totale des contributions nuageuses au sommet du nuage
    fctcld = sum(src_fctcld)
-   if ((fctcld_trans .gt. 0.D0) .and. (tot_lu_sub .le. 0.D0)) fctcld = fctcld + fctcld_trans
+   if ((fctcld_trans .gt. 0.D0) .and. (n_sub_matched .eq. 0)) fctcld = fctcld + fctcld_trans
 
    return
 end subroutine compute_cloudtop_rad
