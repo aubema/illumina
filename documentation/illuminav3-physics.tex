@@ -634,50 +634,64 @@ $\mathrm{DFOV}$ & $\mathrm{rad}$ & User-defined half-angle of the sensor direct 
 
 \begin{table*}[htbp]
 	\centering
-	\caption{Summary of ILLUMINA v3 output variables, radiometric units, detailed optical paths, and involved routines.}
-	\label{tab:illumina_outputs}
-	\resizebox{\textwidth}{!}{%
-		\begin{tabular}{@{}l l p{8.2cm} l@{}}
-			\toprule
-			Variable / Output & Units & Detailed Optical Paths & Involved Routines \\
-			\midrule
-			\texttt{irdirect} & $\mathrm{W\,m^{-2}\,nm^{-1}}$ &
-			Direct path $S \to \mathrm{Obs}$ from lamps ($\mathrm{stype}\neq 0$) and cloud-exit cells ($\mathrm{stype}=0$, polarity-filtered via \texttt{src\_cld\_dir}); includes $T_{\mathrm{dir}}$ plus $T_{\mathrm{diff}}$ when on the same side of the cloud ($T_{\mathrm{diff}}=0$ for $\mathrm{stype}=0$ or across cloud boundaries). &
-			\texttt{illumina.f90} (9A), \texttt{cloudtrans.f90} \\
-			\texttt{irrdirect} & $\mathrm{W\,m^{-2}\,nm^{-1}}$ &
-			Two-segment ground-reflected path $L \to G_{\mathrm{sr}} \to \mathrm{Obs}$ (with $T_{\mathrm{dir}}+T_{\mathrm{diff}}$ on $L\to G_{\mathrm{sr}}$ and on $G_{\mathrm{sr}}\to\mathrm{Obs}$, zeroed across cloud boundaries). &
-			\texttt{illumina.f90} (7, 9B), \texttt{cloudtrans.f90} \\
-			\texttt{direct} & $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$ &
-			Direct path $L \to \mathrm{Obs}$ restricted to lamps inside half-FOV \texttt{dfov\_eff} ($\mathrm{stype}\neq 0$); keeps ballistic/clear-sky factor $T_{\mathrm{dir}} P_{\mathrm{dir}}$ and excludes \texttt{stype}=0. &
-			\texttt{illumina.f90} (9A) \\
-			\texttt{rdirect} & $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$ &
-			Ground-reflected path $L \to G_{\mathrm{sr}} \to \mathrm{Obs}$ weighted by the FOV--pixel overlap fraction \texttt{frac\_pix} and ballistic transmittance $T_{\mathrm{dir}}$ on $G_{\mathrm{sr}}\to\mathrm{Obs}$. &
-			\texttt{illumina.f90} (9B) \\
-			\texttt{flux\_total\_1} (\texttt{flux\_1}) & $\mathrm{W\,nm^{-1}}$ &
-			1st-order scattering: $L \to C \to \mathrm{Obs}$ (with \texttt{cloudtrans} $T_{\mathrm{dir}}$/diffuse guard), secondary cloud exit $\to C \to \mathrm{Obs}$ (\texttt{fl\_cld\_up}/\texttt{fl\_cld\_dn}), or $L \to G_{\mathrm{sr}} \to C \to \mathrm{Obs}$ ($T_{\mathrm{dir}}+T_{\mathrm{diff}}$); final $C\to\mathrm{Obs}$ multiplied by $T_{\mathrm{dir}}$ if \texttt{down\_above\_cld} and $z_C < z_{\mathrm{base}}$. &
-			\texttt{firstscat.f90}, \texttt{illumina.f90} \\
-			\texttt{flux\_total\_2} (\texttt{flux\_2}) & $\mathrm{W\,nm^{-1}}$ &
-			2nd-order scattering: $L \to A \to C \to \mathrm{Obs}$, cloud-exit $\to A \to C \to \mathrm{Obs}$, or $L \to G_{\mathrm{sr}} \to A \to C \to \mathrm{Obs}$, using cached $A\to C\to\mathrm{Obs}$ attenuation/phase and \texttt{stride\_far} sampling. &
-			\texttt{secondscat.f90}, \texttt{illumina.f90} \\
-			\texttt{flux\_total\_3} (\texttt{flux\_3}) & $\mathrm{W\,nm^{-1}}$ &
-			3rd-order scattering: $L \to A \to B \to C \to \mathrm{Obs}$ (and ground-reflected / cloud-exit equivalents), subject to voxel distance bounds ($10\,\mathrm{m}$ to $7\,\mathrm{km}$) and terrain blocking. &
-			\texttt{thirdscat.f90}, \texttt{illumina.f90} \\
-			Cloud radiance (\texttt{fctcld}) & $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$ (displayed) &
-			\emph{Above cloud} ($z_{\mathrm{obs}}>z_{\mathrm{top}}$): diffuse upward exit at \texttt{(x\_ct,y\_ct)} $\to\mathrm{Obs}$ plus direct reflection on \texttt{cloudtop} from lamps/facets above (reset to $0$ in final \texttt{down\_above\_cld} total). \emph{Below cloud} ($z_{\mathrm{obs}}<z_{\mathrm{base}}$): sub-cloud reflections \texttt{icloud} at $C$ from 1st--3rd-order paths $\to\mathrm{Obs}$, scaled by \texttt{cloud\_factor}. &
-			\texttt{compute\_cloudtop\_rad.f90}, \texttt{firstscat.f90}, \texttt{secondscat.f90}, \texttt{thirdscat.f90}, \texttt{illumina.f90} \\
-			Diffuse radiance & $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$ &
-			$(\texttt{flux\_total} + \texttt{fctcld}) / (\Omega_{\mathrm{FOV}} A)$, combining 1st--3rd-order atmospheric scattering along the LOS and the active cloud radiance term. &
-			\texttt{illumina.f90} (10, 11) \\
-			Total radiance & $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$ &
-			$\texttt{direct} + \texttt{rdirect} + (\texttt{flux\_total} + \texttt{fctcld}) / (\Omega_{\mathrm{FOV}} A)$, summing in-FOV direct lamp/ground radiance and total diffuse/cloud radiance. &
-			\texttt{illumina.f90} (9, 10, 11) \\
-			\texttt{contrimap\_tot} (\texttt{\_pcl.bin}) & Normalized fraction &
-			Spatial source-attribution map summing \texttt{direct}, \texttt{rdirect}, \texttt{src\_c1..3} $\times$ \texttt{att\_obs}, and \texttt{src\_fctcld} (with \texttt{cloud\_factor} below cloud; unscaled in \texttt{down\_above\_cld}), normalized by \texttt{sumcontri}. &
-			\texttt{illumina.f90} (9, 10, 11) \\
-			\bottomrule
-		\end{tabular}%
-	}
+	\caption{Summary of ILLUMINA v3 output variables, radiometric units, and optical paths.}
+	\label{tab:illumina3_outputs_summary}
+	\footnotesize
+	\begin{tabular}{@{}llll@{}}
+		\toprule
+		\textbf{Output / Variable} & \textbf{Radiometric Unit} & \textbf{Optical Path / Regime} & \textbf{Notes on \texttt{illumina\_4.f90}} \\
+		\midrule
+		\texttt{irdirect} & $\mathrm{W\,m^{-2}\,nm^{-1}}$ & Direct lamp $\to$ observer & Excludes cloud-exit cells (\texttt{stype=0}); includes atmospheric $T$ and cloud direct $T_{\mathrm{dir}}$ \\
+		\texttt{irrdirect} & $\mathrm{W\,m^{-2}\,nm^{-1}}$ & Lamp $\to$ ground $\to$ observer & Lambertian reflection (\texttt{srefl}/$\pi$); includes atmospheric $T$ and $T_{\mathrm{dir}}$ \\
+		\texttt{direct} & $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$ & Direct lamp in FOV $\to$ observer & Scaled by $\Omega_{\mathrm{FOV,dir}}$; added to \texttt{contrimap\_tot} \\
+		\texttt{rdirect} & $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$ & Ground reflection in FOV $\to$ observer & Weighted by FOV--pixel overlap \texttt{frac\_pix}; added to \texttt{contrimap\_tot} \\
+		\texttt{flux\_total\_1} & $\mathrm{W}$ (collected flux) & $1^{\mathrm{st}}$-order scattering $\to$ observer & Integrated along LOS; multiplied by \texttt{att\_obs} (and $T_{\mathrm{dir}}$ if \texttt{down\_above\_cld}) \\
+		\texttt{flux\_total\_2} & $\mathrm{W}$ (collected flux) & $2^{\mathrm{nd}}$-order scattering $\to$ observer & Cached/strided octree integration; multiplied by \texttt{att\_obs} \\
+		\texttt{flux\_total\_3} & $\mathrm{W}$ (collected flux) & $3^{\mathrm{rd}}$-order scattering $\to$ observer & Octree integration when \texttt{scat\_level > 2}; multiplied by \texttt{att\_obs} \\
+		\texttt{flux\_total} & $\mathrm{W}$ (collected flux) & Sum of $1^{\mathrm{st}}$--$3^{\mathrm{rd}}$ scattering & Diffuse radiance is \texttt{flux\_total} / \texttt{scale} \\
+		\texttt{fctcld} & $\mathrm{W}$ (collected flux) & Cloud transfer \& diffuse paths & Below $z_{\mathrm{cb}}$: $\times f_{\mathrm{cld}} + \texttt{fctcld\_irr\_diff}\cdot\texttt{scale}$; \texttt{down\_above\_cld}: reset to $0$ \\
+		Diffuse radiance & $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$ & Scattering + cloud paths & $(\texttt{flux\_total} + \texttt{fctcld}) / \texttt{scale}$ \\
+		Total radiance & $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$ & Direct + reflected + diffuse & $\texttt{direct} + \texttt{rdirect} + (\texttt{flux\_total} + \texttt{fctcld}) / \texttt{scale}$ \\
+		\texttt{contrimap\_tot} (\texttt{\_pcl.bin}) & Dimensionless (fraction) & Spatial contribution map & Normalized by \texttt{sumcontri}; equals Total radiance before normalization \\
+		\bottomrule
+	\end{tabular}
+	\vspace{2mm}
+	\begin{minipage}{\linewidth}
+		\footnotesize
+		$\texttt{scale} = \Omega_{\mathrm{FOV}} \pi (D_{\mathrm{obj}}/2)^2$. Guarded diffuse irradiance terms (\texttt{diff\_irr\_lamp}, \texttt{diff\_irr\_refl}) enter \texttt{contrimap\_tot} only when $z_{\mathrm{obs}} < z_{\mathrm{cb}}$ with active clouds; \texttt{fctcld\_dn} is distributed across sub-cloud lamps via \texttt{src\_fctcld} when \texttt{up\_below\_cld} intercepts $z_{\mathrm{cb}}$.
+	\end{minipage}
 \end{table*}
+
+\begin{table*}[htbp]
+	\centering
+	\caption{Radiometric balance, spatial accounting (\texttt{contrimap\_tot}), and validation status.}
+	\label{tab:illumina4_balance}
+	\footnotesize
+	\begin{tabular}{@{}llllc@{}}
+		\toprule
+		\textbf{Component / Regime} & \textbf{Main term} & \textbf{Contribution to \texttt{fctcld}} & \textbf{Accumulation in \texttt{contrimap\_tot}} & \textbf{Status} \\
+		\midrule
+		Direct lamp radiance & \texttt{direct} & No & \texttt{flrefl} $\cdot$ \texttt{scale} & OK \\
+		Direct ground radiance & \texttt{rdirect} & No & \texttt{flrefl} $\cdot$ \texttt{scale} & OK \\
+		Direct lamp irradiance & \texttt{irdirect} & \texttt{diff\_irr\_lamp} (if $t_{\mathrm{diff}}>0$) & Guarded ($z_{\mathrm{obs}} < z_{\mathrm{cb}}$) & OK \\
+		Direct ground irradiance & \texttt{irrdirect} & \texttt{diff\_irr\_refl} (if $t_{\mathrm{diff}}>0$) & Guarded ($z_{\mathrm{obs}} < z_{\mathrm{cb}}$) & OK \\
+		1\textsuperscript{st}-order scattering & \texttt{flux\_total\_1} & Via \texttt{itoclou} $\cdot$ \texttt{att\_obs} & \texttt{att\_obs} $\cdot$ \texttt{src\_c1} & OK \\
+		2\textsuperscript{nd}-order scattering & \texttt{flux\_total\_2} & Via \texttt{itoclou} $\cdot$ \texttt{att\_obs} & \texttt{att\_obs} $\cdot$ \texttt{src\_c2} & OK \\
+		3\textsuperscript{rd}-order scattering & \texttt{flux\_total\_3} & Via \texttt{itoclou} $\cdot$ \texttt{att\_obs} & \texttt{att\_obs} $\cdot$ \texttt{src\_c3} & OK \\
+		Clear sky ($cloudt=0$) & \texttt{flux\_total} & $0$ & Identical to total & OK \\
+		Cloudy ($z_{\mathrm{obs}} < z_{\mathrm{cb}}$) & \texttt{fctcld} & $\times\,f_{\mathrm{cld}} + \texttt{fctcld\_irr\_diff}\cdot\texttt{scale}$ & \texttt{src\_fctcld} $\cdot f_{\mathrm{cld}}$ & OK \\
+		Cloudy (\texttt{down\_above\_cld}) & \texttt{fctcld} $= 0$ & Reset to $0$ & No \texttt{src\_fctcld} added & OK \\
+		Cloud base exit (\texttt{up\_below\_cld}) & \texttt{fctcld\_dn} & Added to \texttt{fctcld} & Distributed via \texttt{src\_fctcld} & OK\textsuperscript{*} \\
+		\bottomrule
+	\end{tabular}
+	\vspace{2mm}
+	\begin{minipage}{\linewidth}
+		\footnotesize
+		\texttt{scale} $= \Omega_{\mathrm{FOV}} \pi (D_{\mathrm{obj}}/2)^2$. \textsuperscript{*}Edge case \texttt{nsrc\_lamp == 0} not triggered in practice if \texttt{fl\_cld\_dn == 0}.
+	\end{minipage}
+\end{table*}
+
+
 
 \begin{thebibliography}{9}
 	

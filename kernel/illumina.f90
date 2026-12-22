@@ -213,10 +213,13 @@ program illumina
    logical do_scat2, do_scat3
 
    ! Modele nuageux, tableaux dynamiques CSR et cache 2e diffusion
-   integer cloudt, x_ct, y_ct, nsrc_lamp, n_cld_pix, nsrc_act, isrc, nrefl_act, irefl_idx
+   integer cloudt, x_ct, y_ct, x_cb, y_cb, nsrc_lamp, n_cld_pix, nsrc_act, isrc, nrefl_act, irefl_idx
    integer xsrmi, xsrma, ysrmi, ysrma, stride_step, max_ndiff2, i, j, k
    real*8 cloudslope, cloudfrac, cloud_factor, cloudbase, cloudtop, icloud, fctcld, cf_blur, z_exit_cld
    real*8 t_dir_obs, t_diff_obs, p_eff_obs, t_frac_ct, rx_ct, ry_ct, att_obs, sumcontri
+   real*8 t_frac_cb, rx_cb, ry_cb, dist_obs_cb, zen_obs_cb, att_obs_cb, fctcld_dn, tot_lu_sub_cb, w_sub_cb, r_horiz2_cb
+   real*8 fctcld_irr_diff, diff_irr_lamp, diff_irr_refl, scale_irr_to_flux
+   logical up_below_cld, hit_cloudbase
    real*8 fl_cloud_exit(width, width), src_cloud_exit(width, width), contrimap_tot(width, width)
    real*8 d_far_val, cell_sz
    integer :: n_pix, npix_ref
@@ -845,7 +848,7 @@ program illumina
 
    z_obs  = z_o + altsol(x_obs, y_obs)
    rx_obs = dble(x_obs) * dx
-   ry_obs = dble(y_obs) * dx
+   ry_obs = dble(y_obs) * dy
    rx     = rx_obs + 20000.D0 * ix
    ry     = ry_obs + 20000.D0 * iy
    rz     = z_obs + 20000.D0 * iz
@@ -881,18 +884,20 @@ program illumina
    ! ===================================================================================================================
    ! 9. LUMIERE INTRUSIVE DIRECTE (ECLAIREMENT ET RADIANCE DIRECTE DES SOURCES ET DU SOL)
    ! ===================================================================================================================
-   n_tot_dir     = 0
-   n_vis_hh_dir  = 0
-   n_vis_tot_dir = 0
-   n_contrib_dir = 0
-   n_tot_ref     = 0
-   n_vis_hh_ref  = 0
-   n_vis_tot_ref = 0
-   n_contrib_ref = 0
+   n_tot_dir         = 0
+   n_vis_hh_dir      = 0
+   n_vis_tot_dir     = 0
+   n_contrib_dir     = 0
+   n_tot_ref         = 0
+   n_vis_hh_ref      = 0
+   n_vis_tot_ref     = 0
+   n_contrib_ref     = 0
+   fctcld_irr_diff   = 0.D0
+   scale_irr_to_flux = omefov * pi * (diamobj / 2.D0)**2
 
    if (verbose .ge. 1) print*, ' Calculating obtrusive light...'
 
-   ! 9A. Composante directe des sources lumineuses (lampes + cellules nuageuses) vers l'observateur
+   ! 9A. Composante balistique directe des sources (lampes uniquement); cellules nuageuses renvoyees vers le diffus
    do isrc = 1, nsrc_act
       x_s   = src_x(isrc)
       y_s   = src_y(isrc)
@@ -920,21 +925,20 @@ program illumina
                if ((src_cld_dir(isrc) .eq.  1) .and. (z_obs .le. z_s)) cycle
                if ((src_cld_dir(isrc) .eq. -1) .and. (z_obs .ge. z_s)) cycle
             endif
-            P_dir      = dabs(dcos(zenith)) / pi
-            t_dir_obs  = 1.D0
-            t_diff_obs = 0.D0
-         else
-            anglez = idnint(rad2deg * zenith) + 1
-            anglez = max(1, min(181, anglez))
-            P_dir  = pvalno(anglez, stype)
-            call cloudtrans(z_s, z_obs, zenith, cloudt, cloudbase, cloudtop, cloudfrac, t_dir_obs, t_diff_obs)
-            if (((z_obs .lt. cloudbase) .and. (z_s .ge. cloudbase)) .or. &
-                ((z_obs .gt. cloudtop) .and. (z_s .le. cloudtop))) then
-               t_diff_obs = 0.D0
-            endif
+            ! Exclu de irdirect et de fctcld_irr_diff : fl_cld_dn est preleve en radiance dans le FOV via fctcld_dn
+            cycle
          endif
 
-         p_eff_obs = t_dir_obs * P_dir + t_diff_obs * (dabs(dcos(zenith)) / pi)
+         anglez = idnint(rad2deg * zenith) + 1
+         anglez = max(1, min(181, anglez))
+         P_dir  = pvalno(anglez, stype)
+         call cloudtrans(z_s, z_obs, zenith, cloudt, cloudbase, cloudtop, cloudfrac, t_dir_obs, t_diff_obs)
+         if (((z_obs .lt. cloudbase) .and. (z_s .ge. cloudbase)) .or. &
+             ((z_obs .gt. cloudtop) .and. (z_s .le. cloudtop))) then
+            t_diff_obs = 0.D0
+         endif
+
+         p_eff_obs = t_dir_obs * P_dir
          if ((dcos(dang) .gt. 0.D0) .and. (dang .lt. pi / 2.D0)) then
             if ((hh * (1.D0 - ff1) * (1.D0 - ff2)) .gt. 0.D0) n_contrib_dir = n_contrib_dir + 1
             ddir_obs = dsqrt((rx_obs - rx_s)**2 + (ry_obs - ry_s)**2 + (z_obs - z_s)**2)
@@ -948,18 +952,27 @@ program illumina
                flrefl = src_lu(isrc) * transa * transm * transl * (t_dir_obs * P_dir) * omega * &
                         (1.D0 - ff1) * (1.D0 - ff2) * hh / max(1.D-15, 4.D0 * pi * dsin(0.5D0 * dfov_eff)**2)
                direct = direct + flrefl
-               contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + flrefl * omefov * pi * (diamobj / 2.D0)**2
+               contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + flrefl * scale_irr_to_flux
             endif
-
 
             irdirect = irdirect + src_lu(isrc) * transa * transm * transl * p_eff_obs * omega * &
                        (1.D0 - ff1) * (1.D0 - ff2) * hh
 
+            ! Composante diffuse nuageuse renvoyee vers la radiance des nuages (fctcld)
+            if (t_diff_obs .gt. 0.D0) then
+               diff_irr_lamp   = src_lu(isrc) * transa * transm * transl * &
+                                 (t_diff_obs * (dabs(dcos(zenith)) / pi)) * omega * &
+                                 (1.D0 - ff1) * (1.D0 - ff2) * hh
+               fctcld_irr_diff = fctcld_irr_diff + diff_irr_lamp
+               if ((cloudt .ne. 0) .and. (cloudfrac .gt. 0.D0) .and. (z_obs .lt. cloudbase)) then
+                  contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + diff_irr_lamp * scale_irr_to_flux
+               endif
+            endif
          endif
       endif
    enddo
 
-   ! 9B. Composante directe des facettes de reflexion au sol vers l'observateur
+   ! 9B. Composante balistique directe des facettes de reflexion au sol vers l'observateur
    do irefl_idx = 1, nrefl_act
       isrc  = refl_isrc(irefl_idx)
       x_s   = src_x(isrc)
@@ -1032,12 +1045,22 @@ program illumina
                   flrefl      = (irefl1 * frac_pix) * t_dir_obs * omega * transa * transm * transl * hh * &
                                 (1.D0 - ff1) * (1.D0 - ff2) / ome_fov_dir
                   rdirect     = rdirect + flrefl
-                  contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + flrefl * omefov * pi * (diamobj / 2.D0)**2
+                  contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + flrefl * scale_irr_to_flux
                endif
             end block
 
-            irrdirect = irrdirect + irefl1 * (t_dir_obs + t_diff_obs) * omega * transa * transm * transl * &
+            irrdirect = irrdirect + irefl1 * t_dir_obs * omega * transa * transm * transl * &
                         hh * (1.D0 - ff1) * (1.D0 - ff2)
+
+            ! Composante diffuse nuageuse renvoyee vers la radiance des nuages (fctcld)
+            if (t_diff_obs .gt. 0.D0) then
+               diff_irr_refl   = irefl1 * t_diff_obs * omega * transa * transm * transl * &
+                                 hh * (1.D0 - ff1) * (1.D0 - ff2)
+               fctcld_irr_diff = fctcld_irr_diff + diff_irr_refl
+               if ((cloudt .ne. 0) .and. (cloudfrac .gt. 0.D0) .and. (z_obs .lt. cloudbase)) then
+                  contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + diff_irr_refl * scale_irr_to_flux
+               endif
+            endif
          endif
 
       endif
@@ -1046,7 +1069,7 @@ program illumina
    write(*,*) 'Direct sources - Total / hh>0 / Vis_geom / Contrib:', n_tot_dir, n_vis_hh_dir, n_vis_tot_dir, n_contrib_dir
    write(*,*) 'Direct reflex  - Total / hh>0 / Vis_geom / Contrib:', n_tot_ref, n_vis_hh_ref, n_vis_tot_ref, n_contrib_ref
    if (verbose .ge. 1) print*, ' Obtrusive light calculations completed.'
-
+   
    ! ===================================================================================================================
    ! 10. INTEGRATION DE LA DIFFUSION ATMOSPHERIQUE LE LONG DE LA LIGNE DE VISEE (1er, 2e ET 3e ORDRES)
    ! ===================================================================================================================
@@ -1076,8 +1099,12 @@ program illumina
       flux_total     = 0.D0
       itoclou        = 0.D0
       fctcld         = 0.D0
+      fctcld_dn      = 0.D0
       down_above_cld = (cloudt .ge. 1) .and. (cloudt .le. 5) .and. (cloudfrac .gt. 0.D0) .and. &
                        (z_obs .gt. cloudtop) .and. (iz .lt. 0.D0)
+      up_below_cld   = (cloudt .ge. 1) .and. (cloudt .le. 5) .and. (cloudfrac .gt. 0.D0) .and. &
+                       (z_obs .lt. cloudbase) .and. (iz .gt. 0.D0)
+      hit_cloudbase  = .false.
 
       ! Initialisation du pas d'integration scal (resserre pres du sol en visee descendante, fin pres de l'obs en montante)
       if (iz .lt. 0.D0) then
@@ -1150,6 +1177,52 @@ program illumina
                        src_lu_orig, nrefl_act, refl_isrc, refl_x, refl_y, refl_rx, refl_ry, refl_z, refl_irefl, &
                        lamplu, pvalno, altsol, drefle, ofill, obsH, tranam, tabs, tranaa, haer, tranal, hlay, &
                        fl_cloud_exit, omefov, diamobj, fctcld, src_fctcld)
+               endif
+            endif
+
+            ! Si la visee montante intercepte la base du nuage depuis en dessous, prelever la sortie diffuse descendante fl_cld_dn
+            if (up_below_cld .and. (.not. hit_cloudbase) .and. (z_c .ge. cloudbase)) then
+               hit_cloudbase = .true.
+               t_frac_cb     = (cloudbase - z_obs) / iz
+               rx_cb         = rx_obs + ix * t_frac_cb
+               ry_cb         = ry_obs + iy * t_frac_cb
+               x_cb          = max(1, min(nbx, idnint(rx_cb / dx)))
+               y_cb          = max(1, min(nby, idnint(ry_cb / dy)))
+               if (allocated(fl_cld_dn)) then
+                  if (fl_cld_dn(x_cb, y_cb) .gt. 0.D0) then
+                     dist_obs_cb = dsqrt((rx_obs - rx_cb)**2 + (ry_obs - ry_cb)**2 + (z_obs - cloudbase)**2)
+                     if (dist_obs_cb .gt. 0.D0) then
+                        call anglezenithal(rx_cb, ry_cb, cloudbase, rx_obs, ry_obs, z_obs, zen_obs_cb)
+                        call transmitm(zen_obs_cb, cloudbase, z_obs, dist_obs_cb, transm, tranam, tabs)
+                        call transmita(zen_obs_cb, cloudbase, z_obs, dist_obs_cb, haer, transa, tranaa)
+                        call transmita(zen_obs_cb, cloudbase, z_obs, dist_obs_cb, hlay, transl, tranal)
+                        att_obs_cb = transm * transa * transl
+                        fctcld_dn  = (fl_cld_dn(x_cb, y_cb) / (dx * dy * pi)) * att_obs_cb * scale_irr_to_flux
+                        fctcld     = fctcld + fctcld_dn
+
+                        ! Ventilation de fctcld_dn entre les lampes sous-nuageuses selon leur poids en 1 / d^2
+                        tot_lu_sub_cb = 0.D0
+                        do isrc = 1, nsrc_lamp
+                           if ((src_z(isrc) .le. cloudbase) .and. (src_stype(isrc) .gt. 0)) then
+                              r_horiz2_cb   = (rx_cb - src_rx(isrc))**2 + (ry_cb - src_ry(isrc))**2
+                              tot_lu_sub_cb = tot_lu_sub_cb + src_lu_orig(isrc) / &
+                                              max(dx * dy, r_horiz2_cb + (cloudbase - src_z(isrc))**2)
+                           endif
+                        enddo
+                        if (tot_lu_sub_cb .gt. 0.D0) then
+                           do isrc = 1, nsrc_lamp
+                              if ((src_z(isrc) .le. cloudbase) .and. (src_stype(isrc) .gt. 0)) then
+                                 r_horiz2_cb      = (rx_cb - src_rx(isrc))**2 + (ry_cb - src_ry(isrc))**2
+                                 w_sub_cb         = (src_lu_orig(isrc) / &
+                                                     max(dx * dy, r_horiz2_cb + (cloudbase - src_z(isrc))**2)) / tot_lu_sub_cb
+                                 src_fctcld(isrc) = src_fctcld(isrc) + fctcld_dn * w_sub_cb
+                              endif
+                           enddo
+                        else
+                           src_fctcld(1) = src_fctcld(1) + fctcld_dn
+                        endif
+                     endif
+                  endif
                endif
             endif
             ! Verifier que le point courant reste dans le domaine horizontal (nbx, nby)
@@ -1419,9 +1492,9 @@ program illumina
                      enddo
 
                      if ((cloudt .ne. 0) .and. (itoclou .gt. 0.D0)) then
-                        fctcld = itoclou * att_obs
+                        fctcld = fctcld + itoclou * att_obs
                         do isrc = 1, nsrc_act
-                           src_fctcld(isrc) = src_cld(isrc) * att_obs
+                           src_fctcld(isrc) = src_fctcld(isrc) + src_cld(isrc) * att_obs
                         enddo
                      endif
 
@@ -1458,18 +1531,14 @@ program illumina
    ! Ref: Sciezor (2020), JQSRT ; implementee dans Aube & Simoneau (2018), JQSRT 211, 25-34
    if ((cloudt .ne. 0) .and. (cloudfrac .gt. 0.D0) .and. (z_obs .lt. cloudbase)) then
       cloud_factor = 10.D0**(0.4D0 * (100.D0 - cloudfrac) * cloudslope)
-      fctcld       = fctcld * cloud_factor
+      fctcld       = fctcld * cloud_factor + fctcld_irr_diff * scale_irr_to_flux
       do isrc = 1, nsrc_act
          x_s = src_x(isrc)
          y_s = src_y(isrc)
          contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + src_fctcld(isrc) * cloud_factor
       enddo
    elseif (down_above_cld .and. (cloudfrac .gt. 0.D0)) then
-      do isrc = 1, nsrc_act
-         x_s = src_x(isrc)
-         y_s = src_y(isrc)
-         contrimap_tot(x_s, y_s) = contrimap_tot(x_s, y_s) + src_fctcld(isrc)
-      enddo
+      ! Pour garantir sumcontri == Total radiance, on n'ajoute pas src_fctcld tant que fctcld est remis a 0
       fctcld = 0.D0
    endif
 
@@ -1543,7 +1612,6 @@ program illumina
    if (allocated(src_c1)) deallocate(src_c1, src_c2, src_c3, src_cld, src_fctcld)
    if (allocated(refl_isrc)) deallocate(refl_isrc, refl_x, refl_y, refl_rx, refl_ry, refl_z, refl_irefl)
    if (allocated(src_refl_start)) deallocate(src_refl_start, src_refl_end)
-   if (allocated(src_lu_orig)) deallocate(src_lu_orig)
    if (allocated(c2_valid)) then
       deallocate(c2_valid, c2_ds2, c2_dist, c2_ux, c2_uy, c2_uz, c2_atten, c2_pdif, c2_cld_fac)
    endif
