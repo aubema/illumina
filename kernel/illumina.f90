@@ -1432,7 +1432,7 @@ program illumina
          
          
          !test
-         print*,'illumina,flux_total_1, flux_total_2, flux_total_3, ndiff2, ndiff3, sum(src_c1), sum(src_c2), sum(src_c3)
+         print*,'illumina',flux_total_1, flux_total_2, flux_total_3, ndiff2, ndiff3, sum(src_c1), sum(src_c2), sum(src_c3)
          !endtest
          
          
