@@ -861,7 +861,7 @@ program illumina
    npix_ref = 1296
 
    d_far_val = 25000.0D0 + 25000.0D0 * min(1.0D0, max(0.0D0, (90.0D0 - angvis) / 55.0D0))
-   stride_step = 2
+   stride_step = 1
    print*, 'Stride distance = ', nint(d_far_val)
    print*, 'Stride step = ', stride_step
 
@@ -1429,6 +1429,13 @@ program illumina
                endif
             endif
          endif
+         
+         
+         !test
+         print*,flux_total_1, flux_total_2, flux_total_3, ndiff2, ndiff3, sum(src_c1), sum(src_c2), sum(src_c3)
+         !endtest
+         
+         
       enddo
    endif
 
