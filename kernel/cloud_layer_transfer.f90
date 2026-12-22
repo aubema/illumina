@@ -4,12 +4,15 @@
 !   1. Eclairement en ciel clair sur la frontiere d'entree (z_entry) par les lampes directes et les reflexions au sol.
 !   2. Elargissement spatial gaussien (noyau 2D precalcule, theorie de Green de Davis et al., 1997) sur la sortie.
 !   3. Contribution des sources lumineuses immergees directement a l'interieur de la couche [cloudbase, cloudtop].
+! [NOUVEAU] Separation en deux faces (fl_cld_up sur cloudtop, fl_cld_dn sur cloudbase) pour lampes et facettes,
+!           avec garde stricte sur cloudt=0 (meme si cloudbase/cloudtop sont non nuls dans illumina.in).
 ! ======================================================================================================================
 subroutine cloud_layer_transfer(z_obs, cloudt, cloudbase, cloudtop, cloudfrac, &
                                 nbx, nby, dx, dy, ntype, totlu, lamplu, lampal, pvalno, altsol, &
                                 drefle, ofill, obsH, tranam, tabs, tranaa, haer, tranal, hlay, &
                                 nrefl_act, refl_x, refl_y, refl_rx, refl_ry, refl_z, refl_irefl, &
                                 fl_cloud_exit, src_cloud_exit)
+   use cloud_exit_mod, only: fl_cld_up, fl_cld_dn, cld_exit_active, init_cloud_exit
    implicit none
 
    ! Dimensions de grille et constantes mathematiques
@@ -44,14 +47,23 @@ subroutine cloud_layer_transfer(z_obs, cloudt, cloudbase, cloudtop, cloudfrac, &
    real*8 tau_c_blur, dz_cloud, dz_eff_blur, tau_eff_blur, sigma_cld, inv_2sig2
    real*8 r_blur, dist2_blur, w_sum, w_blur, rad2deg
    real*8 fl_entry_grid(width, width)
+   real*8 fl_entry_up(width, width), fl_entry_dn(width, width) ! [NOUVEAU] Entrees separees vers top et base
    real*8 w_kern(-35:35, -35:35)
 
    fl_cloud_exit(1:nbx, 1:nby)  = 0.D0
    src_cloud_exit(1:nbx, 1:nby) = 0.D0
+   cld_exit_active              = .false. ! [NOUVEAU] Desactive par defaut
 
    ! Verification de presence d'un nuage actif (type 1..5 et fraction > 0)
    if ((cloudt .lt. 1) .or. (cloudt .gt. 5)) return
    if (cloudfrac .le. 0.D0) return
+   if (cloudtop .le. cloudbase) return ! [NOUVEAU] Protection supplementaire si base/top invalides
+
+   if (.not. allocated(fl_cld_up) .or. .not. allocated(fl_cld_dn)) then ! [NOUVEAU]
+      call init_cloud_exit(nbx, nby, 1)
+   endif
+   fl_cld_up(1:nbx, 1:nby) = 0.D0 ! [NOUVEAU]
+   fl_cld_dn(1:nbx, 1:nby) = 0.D0 ! [NOUVEAU]
 
    cf_blur    = max(0.D0, min(1.D0, cloudfrac / 100.D0))
    rad2deg    = 180.D0 / pi
@@ -75,24 +87,16 @@ subroutine cloud_layer_transfer(z_obs, cloudt, cloudbase, cloudtop, cloudfrac, &
          tau_c_blur = 10.0D0
    end select
 
-   ! Determination des frontieres d'entree (z_entry) et de sortie (z_exit) selon la position de l'observateur
-   if (z_obs .gt. cloudtop) then
-      z_entry = cloudbase
-      z_exit  = cloudtop
-   elseif (z_obs .lt. cloudbase) then
-      z_entry = cloudtop
-      z_exit  = cloudbase
-   else
-      return
-   endif
-
    ! Rayon caracteristique d'elargissement diffusif (facteur d'asymetrie g = 0.85)
    sigma_cld = dz_cloud / dsqrt(max(1.D0, 3.D0 * tau_c_blur * (1.D0 - 0.85D0)))
 
    ! -------------------------------------------------------------------------------------------------------------------
-   ! ETAPE 1A : Eclairement en ciel clair sur la frontiere d'entree (z_entry) par les lampes directes
+   ! ETAPE 1A : Eclairement en ciel clair sur la frontiere opposee par les lampes directes
+   ! [NOUVEAU] Traite les 3 regimes : sous le nuage -> cloudtop, au-dessus -> cloudbase, dans le nuage -> les 2 faces
    ! -------------------------------------------------------------------------------------------------------------------
    fl_entry_grid(1:nbx, 1:nby) = 0.D0
+   fl_entry_up(1:nbx, 1:nby)   = 0.D0
+   fl_entry_dn(1:nbx, 1:nby)   = 0.D0
 
    do stype = 1, ntype
       if (totlu(stype) .eq. 0.D0) cycle
@@ -101,23 +105,43 @@ subroutine cloud_layer_transfer(z_obs, cloudt, cloudbase, cloudtop, cloudfrac, &
          do i = 1, nbx
             lu_orig = lamplu(i, j, stype)
             if (lu_orig .le. 0.D0) cycle
-            z_s = altsol(i, j) + lampal(i, j)
+            z_s  = altsol(i, j) + lampal(i, j)
+            rx_s = dble(i) * dx
 
-            ! Ne retenir que les sources situees du cote oppose a l'observateur par rapport au nuage
-            if ((z_obs .gt. cloudtop) .and. (z_s .ge. cloudbase)) cycle
-            if ((z_obs .lt. cloudbase) .and. (z_s .le. cloudtop)) cycle
+            ! [NOUVEAU] Cas particulier : lampe dans le nuage -> diffusion sur les 2 faces, aucune reflexion
+            if ((z_s .ge. cloudbase) .and. (z_s .le. cloudtop)) then
+               dz_eff_blur = max(1.D0, cloudtop - z_s)
+               call cloudtrans(z_s, cloudtop, 0.D0, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
+               if (t_diff .gt. 0.D0) then
+                  call spread_gauss_cell(i, j, lu_orig * t_diff, dz_eff_blur, dz_cloud, tau_c_blur, cf_blur, &
+                                         dx, dy, nbx, nby, fl_cld_up)
+               endif
+               dz_eff_blur = max(1.D0, z_s - cloudbase)
+               call cloudtrans(z_s, cloudbase, pi, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
+               if (t_diff .gt. 0.D0) then
+                  call spread_gauss_cell(i, j, lu_orig * t_diff, dz_eff_blur, dz_cloud, tau_c_blur, cf_blur, &
+                                         dx, dy, nbx, nby, fl_cld_dn)
+               endif
+               cycle
+            endif
 
-            rx_s       = dble(i) * dx
+            ! [NOUVEAU] Frontiere d'entree et de sortie selon la position de la lampe (et non z_obs)
+            if (z_s .lt. cloudbase) then
+               z_entry = cloudbase
+               z_exit  = cloudtop
+            else
+               z_entry = cloudtop
+               z_exit  = cloudbase
+            endif
+
             dz_clear   = dabs(z_entry - z_s)
             dz_clear2  = dz_clear * dz_clear
             r_max_ill  = max(2.D0 * dx, 5.D0 * dz_clear)
             r_max_ill2 = r_max_ill * r_max_ill
             rad_ill    = min(nbx, idnint(r_max_ill / dx))
 
-            ib_min = max(1, i - rad_ill)
-            ib_max = min(nbx, i + rad_ill)
-            jb_min = max(1, j - rad_ill)
-            jb_max = min(nby, j + rad_ill)
+            ib_min = max(1, i - rad_ill); ib_max = min(nbx, i + rad_ill)
+            jb_min = max(1, j - rad_ill); jb_max = min(nby, j + rad_ill)
 
             do jb = jb_min, jb_max
                ry_b = dble(jb) * dy
@@ -146,15 +170,21 @@ subroutine cloud_layer_transfer(z_obs, cloudt, cloudbase, cloudtop, cloudfrac, &
                   call transmita(zenith, z_s, z_entry, distd, hlay, transl, tranal)
 
                   anglez = idnint(rad2deg * zenith) + 1
+                  anglez = max(1, min(181, anglez))
                   p_dir  = pvalno(anglez, stype)
 
                   ! Transmittance diffuse a travers la couche nuageuse (a 100 % avant ponderation par cf_blur)
                   call cloudtrans(z_entry, z_exit, zenith, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
                   if (t_diff .le. 0.D0) cycle
 
-                  fl_entry_pix          = lu_orig * p_dir * (cos_z / dist2) * dx_dy * &
-                                          transm * transa * transl * block_fac * t_diff
+                  fl_entry_pix = lu_orig * p_dir * (cos_z / dist2) * dx_dy * &
+                                 transm * transa * transl * block_fac * t_diff
                   fl_entry_grid(ib, jb) = fl_entry_grid(ib, jb) + fl_entry_pix
+                  if (z_s .lt. cloudbase) then ! [NOUVEAU]
+                     fl_entry_up(ib, jb) = fl_entry_up(ib, jb) + fl_entry_pix
+                  else
+                     fl_entry_dn(ib, jb) = fl_entry_dn(ib, jb) + fl_entry_pix
+                  endif
                enddo
             enddo
          enddo
@@ -162,20 +192,39 @@ subroutine cloud_layer_transfer(z_obs, cloudt, cloudbase, cloudtop, cloudfrac, &
    enddo
 
    ! -------------------------------------------------------------------------------------------------------------------
-   ! ETAPE 1B : Eclairement en ciel clair sur z_entry par les facettes de reflexion lambertienne au sol
+   ! ETAPE 1B : Eclairement en ciel clair sur la frontiere opposee par les facettes de reflexion lambertienne au sol
+   ! [NOUVEAU] Applique les memes 3 regimes aux facettes de sol (refl_irefl)
    ! -------------------------------------------------------------------------------------------------------------------
    do irefl_idx = 1, nrefl_act
       irefl_val = refl_irefl(irefl_idx)
       if (irefl_val .le. 0.D0) cycle
-      x_sr  = refl_x(irefl_idx)
-      y_sr  = refl_y(irefl_idx)
-      rx_sr = refl_rx(irefl_idx)
-      ry_sr = refl_ry(irefl_idx)
-      z_sr  = refl_z(irefl_idx)
+      x_sr  = refl_x(irefl_idx);  y_sr  = refl_y(irefl_idx)
+      rx_sr = refl_rx(irefl_idx); ry_sr = refl_ry(irefl_idx); z_sr = refl_z(irefl_idx)
 
-      ! Ne retenir que les facettes situees du cote oppose a l'observateur par rapport au nuage
-      if ((z_obs .gt. cloudtop) .and. (z_sr .ge. cloudbase)) cycle
-      if ((z_obs .lt. cloudbase) .and. (z_sr .le. cloudtop)) cycle
+      ! [NOUVEAU] Cas particulier : facette dans le nuage -> diffusion sur les 2 faces, aucune reflexion
+      if ((z_sr .ge. cloudbase) .and. (z_sr .le. cloudtop)) then
+         dz_eff_blur = max(1.D0, cloudtop - z_sr)
+         call cloudtrans(z_sr, cloudtop, 0.D0, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
+         if (t_diff .gt. 0.D0) then
+            call spread_gauss_cell(x_sr, y_sr, irefl_val * dx_dy * pi * t_diff, dz_eff_blur, dz_cloud, &
+                                   tau_c_blur, cf_blur, dx, dy, nbx, nby, fl_cld_up)
+         endif
+         dz_eff_blur = max(1.D0, z_sr - cloudbase)
+         call cloudtrans(z_sr, cloudbase, pi, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
+         if (t_diff .gt. 0.D0) then
+            call spread_gauss_cell(x_sr, y_sr, irefl_val * dx_dy * pi * t_diff, dz_eff_blur, dz_cloud, &
+                                   tau_c_blur, cf_blur, dx, dy, nbx, nby, fl_cld_dn)
+         endif
+         cycle
+      endif
+
+      if (z_sr .lt. cloudbase) then ! [NOUVEAU]
+         z_entry = cloudbase
+         z_exit  = cloudtop
+      else
+         z_entry = cloudtop
+         z_exit  = cloudbase
+      endif
 
       dz_clear   = dabs(z_entry - z_sr)
       dz_clear2  = dz_clear * dz_clear
@@ -183,10 +232,8 @@ subroutine cloud_layer_transfer(z_obs, cloudt, cloudbase, cloudtop, cloudfrac, &
       r_max_ill2 = r_max_ill * r_max_ill
       rad_ill    = min(nbx, idnint(r_max_ill / dx))
 
-      ib_min = max(1, x_sr - rad_ill)
-      ib_max = min(nbx, x_sr + rad_ill)
-      jb_min = max(1, y_sr - rad_ill)
-      jb_max = min(nby, y_sr + rad_ill)
+      ib_min = max(1, x_sr - rad_ill); ib_max = min(nbx, x_sr + rad_ill)
+      jb_min = max(1, y_sr - rad_ill); jb_max = min(nby, y_sr + rad_ill)
 
       do jb = jb_min, jb_max
          ry_b = dble(jb) * dy
@@ -218,117 +265,97 @@ subroutine cloud_layer_transfer(z_obs, cloudt, cloudbase, cloudtop, cloudfrac, &
             if (t_diff .le. 0.D0) cycle
 
             ! Flux lambertien (irefl_val * dx_dy * cos_z) projete sur le pixel de nuage (cos_z / dist2)
-            fl_entry_pix          = irefl_val * dx_dy * cos_z * (cos_z / dist2) * dx_dy * &
-                                    transm * transa * transl * block_fac * t_diff
+            fl_entry_pix = irefl_val * dx_dy * cos_z * (cos_z / dist2) * dx_dy * &
+                           transm * transa * transl * block_fac * t_diff
             fl_entry_grid(ib, jb) = fl_entry_grid(ib, jb) + fl_entry_pix
+            if (z_sr .lt. cloudbase) then ! [NOUVEAU]
+               fl_entry_up(ib, jb) = fl_entry_up(ib, jb) + fl_entry_pix
+            else
+               fl_entry_dn(ib, jb) = fl_entry_dn(ib, jb) + fl_entry_pix
+            endif
          enddo
       enddo
    enddo
 
    ! -------------------------------------------------------------------------------------------------------------------
-   ! ETAPE 2 : Elargissement diffusif gaussien 2D (noyau precalcule w_kern) vers la frontiere de sortie z_exit
+   ! ETAPE 2 : Elargissement diffusif gaussien 2D (noyau precalcule w_kern) vers les frontieres de sortie
+   ! [NOUVEAU] Applique l'etalement separement sur fl_entry_up -> fl_cld_up et fl_entry_dn -> fl_cld_dn
    ! -------------------------------------------------------------------------------------------------------------------
-   if (sigma_cld .gt. 0.5D0 * dx) then
-      r_blur    = 2.5D0 * sigma_cld
-      rad_pix   = min(35, idnint(r_blur / dx))
-      inv_2sig2 = -0.5D0 / (sigma_cld * sigma_cld)
-      do dj = -rad_pix, rad_pix
-         do di = -rad_pix, rad_pix
-            dist2_blur     = (dble(di) * dx)**2 + (dble(dj) * dy)**2
-            w_kern(di, dj) = dexp(inv_2sig2 * dist2_blur)
-         enddo
-      enddo
+   call spread_gauss_grid(fl_entry_up, sigma_cld, cf_blur, dx, dy, nbx, nby, fl_cld_up)
+   call spread_gauss_grid(fl_entry_dn, sigma_cld, cf_blur, dx, dy, nbx, nby, fl_cld_dn)
 
-      do jb = 1, nby
-         j_min_b = max(1, jb - rad_pix)
-         j_max_b = min(nby, jb + rad_pix)
-         do ib = 1, nbx
-            lu_orig = fl_entry_grid(ib, jb)
-            if (lu_orig .le. 0.D0) cycle
-            i_min_b = max(1, ib - rad_pix)
-            i_max_b = min(nbx, ib + rad_pix)
-
-            ! Normalisation locale aux bords du domaine pour conserver l'energie du noyau gaussien
-            w_sum = 0.D0
-            do jj = j_min_b, j_max_b
-               do ii = i_min_b, i_max_b
-                  w_sum = w_sum + w_kern(ii - ib, jj - jb)
-               enddo
-            enddo
-            w_blur = (cf_blur * lu_orig) / w_sum
-            do jj = j_min_b, j_max_b
-               do ii = i_min_b, i_max_b
-                  fl_cloud_exit(ii, jj) = fl_cloud_exit(ii, jj) + w_blur * w_kern(ii - ib, jj - jb)
-               enddo
-            enddo
-         enddo
-      enddo
-   else
-      ! Si le rayon de diffusion est inferieur a un demi-pixel, transfert direct sur place
-      do jb = 1, nby
-         do ib = 1, nbx
-            if (fl_entry_grid(ib, jb) .gt. 0.D0) then
-               fl_cloud_exit(ib, jb) = fl_cloud_exit(ib, jb) + cf_blur * fl_entry_grid(ib, jb)
-            endif
-         enddo
-      enddo
+   if (z_obs .gt. cloudtop) then
+      fl_cloud_exit(1:nbx, 1:nby) = fl_cld_up(1:nbx, 1:nby)
+   elseif (z_obs .lt. cloudbase) then
+      fl_cloud_exit(1:nbx, 1:nby) = fl_cld_dn(1:nbx, 1:nby)
    endif
-
-   ! -------------------------------------------------------------------------------------------------------------------
-   ! ETAPE 3 : Contribution des sources situees directement A L'INTERIEUR de la couche nuageuse [cloudbase, cloudtop]
-   ! -------------------------------------------------------------------------------------------------------------------
-   do stype = 1, ntype
-      if (totlu(stype) .eq. 0.D0) cycle
-      do j = 1, nby
-         do i = 1, nbx
-            lu_orig = lamplu(i, j, stype)
-            if (lu_orig .le. 0.D0) cycle
-            z_s = altsol(i, j) + lampal(i, j)
-
-            if ((z_s .ge. cloudbase) .and. (z_s .le. cloudtop)) then
-               if (z_obs .lt. cloudbase) then
-                  dz_eff_blur = max(1.D0, z_s - cloudbase)
-                  call cloudtrans(z_s, cloudbase, pi, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
-               else
-                  dz_eff_blur = max(1.D0, cloudtop - z_s)
-                  call cloudtrans(z_s, cloudtop, 0.D0, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
-               endif
-
-               tau_eff_blur = tau_c_blur * (dz_eff_blur / dz_cloud)
-               sigma_cld    = dz_eff_blur / dsqrt(max(1.D0, 3.D0 * tau_eff_blur * (1.D0 - 0.85D0)))
-               t_cld_tot    = t_diff
-
-               if (sigma_cld .gt. 0.5D0 * dx) then
-                  r_blur    = 2.5D0 * sigma_cld
-                  rad_pix   = min(35, idnint(r_blur / dx))
-                  inv_2sig2 = -0.5D0 / (sigma_cld * sigma_cld)
-                  i_min_b   = max(1, i - rad_pix)
-                  i_max_b   = min(nbx, i + rad_pix)
-                  j_min_b   = max(1, j - rad_pix)
-                  j_max_b   = min(nby, j + rad_pix)
-                  w_sum     = 0.D0
-                  do jj = j_min_b, j_max_b
-                     do ii = i_min_b, i_max_b
-                        dist2_blur             = (dble(ii - i) * dx)**2 + (dble(jj - j) * dy)**2
-                        w_kern(ii - i, jj - j) = dexp(inv_2sig2 * dist2_blur)
-                        w_sum                  = w_sum + w_kern(ii - i, jj - j)
-                     enddo
-                  enddo
-                  w_blur = (cf_blur * lu_orig * t_cld_tot) / w_sum
-                  do jj = j_min_b, j_max_b
-                     do ii = i_min_b, i_max_b
-                        fl_cloud_exit(ii, jj) = fl_cloud_exit(ii, jj) + w_blur * w_kern(ii - i, jj - j)
-                     enddo
-                  enddo
-               else
-                  fl_cloud_exit(i, j) = fl_cloud_exit(i, j) + cf_blur * lu_orig * t_cld_tot
-               endif
-            endif
-         enddo
-      enddo
-   enddo
+   cld_exit_active = .true. ! [NOUVEAU]
 
    return
+
+contains
+
+   subroutine spread_gauss_grid(grid_in, sig, cf, dx_l, dy_l, nx, ny, grid_out)
+      real*8, intent(in)    :: grid_in(width, width), sig, cf, dx_l, dy_l
+      integer, intent(in)   :: nx, ny
+      real*8, intent(inout) :: grid_out(width, width)
+      integer :: r_p, ii_l, jj_l, di_l, dj_l, i_min, i_max, j_min, j_max
+      real*8  :: inv2s2, d2b, wsum, wbl, lu_o
+      real*8  :: kern(-35:35, -35:35)
+
+      if (sig .gt. 0.5D0 * dx_l) then
+         r_p    = min(35, idnint(2.5D0 * sig / dx_l))
+         inv2s2 = -0.5D0 / (sig * sig)
+         do dj_l = -r_p, r_p
+            do di_l = -r_p, r_p
+               d2b = (dble(di_l) * dx_l)**2 + (dble(dj_l) * dy_l)**2
+               kern(di_l, dj_l) = dexp(inv2s2 * d2b)
+            enddo
+         enddo
+         do jj_l = 1, ny
+            j_min = max(1, jj_l - r_p); j_max = min(ny, jj_l + r_p)
+            do ii_l = 1, nx
+               lu_o = grid_in(ii_l, jj_l)
+               if (lu_o .le. 0.D0) cycle
+               i_min = max(1, ii_l - r_p); i_max = min(nx, ii_l + r_p)
+               ! Normalisation locale aux bords du domaine pour conserver l'energie du noyau gaussien
+               wsum = 0.D0
+               do dj_l = j_min, j_max
+                  do di_l = i_min, i_max
+                     wsum = wsum + kern(di_l - ii_l, dj_l - jj_l)
+                  enddo
+               enddo
+               wbl = (cf * lu_o) / max(1.D-30, wsum)
+               do dj_l = j_min, j_max
+                  do di_l = i_min, i_max
+                     grid_out(di_l, dj_l) = grid_out(di_l, dj_l) + wbl * kern(di_l - ii_l, dj_l - jj_l)
+                  enddo
+               enddo
+            enddo
+         enddo
+      else
+         ! Si le rayon de diffusion est inferieur a un demi-pixel, transfert direct sur place
+         do jj_l = 1, ny
+            do ii_l = 1, nx
+               if (grid_in(ii_l, jj_l) .gt. 0.D0) then
+                  grid_out(ii_l, jj_l) = grid_out(ii_l, jj_l) + cf * grid_in(ii_l, jj_l)
+               endif
+            enddo
+         enddo
+      endif
+   end subroutine spread_gauss_grid
+
+   subroutine spread_gauss_cell(ic, jc, flux_val, dz_eff, dz_tot, tau_tot, cf, dx_l, dy_l, nx, ny, grid_out)
+      integer, intent(in)   :: ic, jc, nx, ny
+      real*8, intent(in)    :: flux_val, dz_eff, dz_tot, tau_tot, cf, dx_l, dy_l
+      real*8, intent(inout) :: grid_out(width, width)
+      real*8 :: tau_eff, sig_l
+      real*8 :: tmp_grid(width, width)
+
+      tau_eff = tau_tot * (dz_eff / dz_tot)
+      sig_l   = dz_eff / dsqrt(max(1.D0, 3.D0 * tau_eff * (1.D0 - 0.85D0)))
+      tmp_grid(1:nx, 1:ny) = 0.D0
+      tmp_grid(ic, jc) = flux_val
+      call spread_gauss_grid(tmp_grid, sig_l, cf, dx_l, dy_l, nx, ny, grid_out)
+   end subroutine spread_gauss_cell
 end subroutine cloud_layer_transfer
-
-

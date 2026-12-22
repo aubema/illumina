@@ -138,6 +138,7 @@ end module illumina_scat_interfaces
 program illumina
    use illumina_dims_mod
    use illumina_scat_interfaces
+   use cloud_exit_mod ! [NOUVEAU] Acces aux cartes fl_cld_up / fl_cld_dn et src_cld_dir
    implicit none
 
    ! ===================================================================================================================
@@ -584,24 +585,24 @@ program illumina
    enddo
    nsrc_act = nsrc_lamp
 
-   ! Allocation des tableaux dynamiques (capacite = lampes + eventuels pixels de sortie nuageuse nbx*nby)
-   allocate(src_x(max(1, nsrc_lamp + nbx * nby)))
-   allocate(src_y(max(1, nsrc_lamp + nbx * nby)))
-   allocate(src_stype(max(1, nsrc_lamp + nbx * nby)))
-   allocate(src_rx(max(1, nsrc_lamp + nbx * nby)))
-   allocate(src_ry(max(1, nsrc_lamp + nbx * nby)))
-   allocate(src_z(max(1, nsrc_lamp + nbx * nby)))
-   allocate(src_lu(max(1, nsrc_lamp + nbx * nby)))
-   allocate(src_lu_orig(max(1, nsrc_lamp + nbx * nby)))
+   ! Allocation des tableaux dynamiques (capacite = lampes + eventuels pixels de sortie nuageuse 2*nbx*nby)
+   allocate(src_x(max(1, nsrc_lamp + 2 * nbx * nby)))
+   allocate(src_y(max(1, nsrc_lamp + 2 * nbx * nby)))
+   allocate(src_stype(max(1, nsrc_lamp + 2 * nbx * nby)))
+   allocate(src_rx(max(1, nsrc_lamp + 2 * nbx * nby)))
+   allocate(src_ry(max(1, nsrc_lamp + 2 * nbx * nby)))
+   allocate(src_z(max(1, nsrc_lamp + 2 * nbx * nby)))
+   allocate(src_lu(max(1, nsrc_lamp + 2 * nbx * nby)))
+   allocate(src_lu_orig(max(1, nsrc_lamp + 2 * nbx * nby)))
 
    contrimap_tot = 0.D0
-   allocate(src_c1(max(1, nsrc_lamp + nbx * nby)))
-   allocate(src_c2(max(1, nsrc_lamp + nbx * nby)))
-   allocate(src_c3(max(1, nsrc_lamp + nbx * nby)))
-   allocate(src_cld(max(1, nsrc_lamp + nbx * nby)))
-   allocate(src_fctcld(max(1, nsrc_lamp + nbx * nby)))
-   allocate(src_refl_start(max(1, nsrc_lamp + nbx * nby)))
-   allocate(src_refl_end(max(1, nsrc_lamp + nbx * nby)))
+   allocate(src_c1(max(1, nsrc_lamp + 2 * nbx * nby)))
+   allocate(src_c2(max(1, nsrc_lamp + 2 * nbx * nby)))
+   allocate(src_c3(max(1, nsrc_lamp + 2 * nbx * nby)))
+   allocate(src_cld(max(1, nsrc_lamp + 2 * nbx * nby)))
+   allocate(src_fctcld(max(1, nsrc_lamp + 2 * nbx * nby)))
+   allocate(src_refl_start(max(1, nsrc_lamp + 2 * nbx * nby)))
+   allocate(src_refl_end(max(1, nsrc_lamp + 2 * nbx * nby)))
 
    max_ndiff2 = 3000000
    allocate(zondi2(max_ndiff2, 5))
@@ -792,23 +793,19 @@ program illumina
    ! 8. TRANSFERT DIFFUSIF NUAGEUX (cloud_layer_transfer) ET AJUSTEMENT DU CHAMP DE VUE (FOV)
    ! ===================================================================================================================
    if ((cloudt .ge. 1) .and. (cloudt .le. 5) .and. (cloudfrac .gt. 0.D0)) then
+      call init_cloud_exit(nbx, nby, nsrc_lamp + 2 * nbx * nby) ! [NOUVEAU]
       call cloud_layer_transfer(z_obs, cloudt, cloudbase, cloudtop, cloudfrac, &
            nbx, nby, dx, dy, ntype, totlu, lamplu, lampal, pvalno, altsol, &
            drefle, ofill, obsH, tranam, tabs, tranaa, haer, tranal, hlay, &
            nrefl_act, refl_x, refl_y, refl_rx, refl_ry, refl_z, refl_irefl, &
            fl_cloud_exit, src_cloud_exit)
 
-      ! Ajout des pixels actifs de sortie nuageuse comme sources secondaires lambertiennes (stype = 0)
-      if (z_obs .gt. cloudtop) then
-         z_exit_cld = cloudtop
-      else
-         z_exit_cld = cloudbase
-      endif
+      ! [NOUVEAU] Ajout des pixels actifs sur chaque face (cloudtop montant, cloudbase descendant)
       isrc      = nsrc_lamp
       n_cld_pix = 0
       do j = 1, nby
          do i = 1, nbx
-            if (fl_cloud_exit(i, j) .gt. 0.D0) then
+            if (fl_cld_up(i, j) .gt. 0.D0) then
                isrc                 = isrc + 1
                n_cld_pix            = n_cld_pix + 1
                src_x(isrc)          = i
@@ -816,9 +813,25 @@ program illumina
                src_stype(isrc)      = 0
                src_rx(isrc)         = dble(i) * dx
                src_ry(isrc)         = dble(j) * dy
-               src_z(isrc)          = z_exit_cld
-               src_lu(isrc)         = fl_cloud_exit(i, j)
+               src_z(isrc)          = cloudtop
+               src_lu(isrc)         = fl_cld_up(i, j)
                src_lu_orig(isrc)    = 0.D0
+               src_cld_dir(isrc)    = 1
+               src_refl_start(isrc) = 1
+               src_refl_end(isrc)   = 0
+            endif
+            if (fl_cld_dn(i, j) .gt. 0.D0) then
+               isrc                 = isrc + 1
+               n_cld_pix            = n_cld_pix + 1
+               src_x(isrc)          = i
+               src_y(isrc)          = j
+               src_stype(isrc)      = 0
+               src_rx(isrc)         = dble(i) * dx
+               src_ry(isrc)         = dble(j) * dy
+               src_z(isrc)          = cloudbase
+               src_lu(isrc)         = fl_cld_dn(i, j)
+               src_lu_orig(isrc)    = 0.D0
+               src_cld_dir(isrc)    = -1
                src_refl_start(isrc) = 1
                src_refl_end(isrc)   = 0
             endif
@@ -832,7 +845,7 @@ program illumina
 
    z_obs  = z_o + altsol(x_obs, y_obs)
    rx_obs = dble(x_obs) * dx
-   ry_obs = dble(y_obs) * dy
+   ry_obs = dble(y_obs) * dx
    rx     = rx_obs + 20000.D0 * ix
    ry     = ry_obs + 20000.D0 * iy
    rz     = z_obs + 20000.D0 * iz
@@ -901,6 +914,12 @@ program illumina
          dang = pi - dang
 
          if (stype .eq. 0) then
+            ! [NOUVEAU] Garde stricte cloudt=0 et filtrage hemispherique des sources secondaires nuageuses
+            if ((cloudt .lt. 1) .or. (cloudt .gt. 5) .or. (cloudfrac .le. 0.D0)) cycle
+            if (allocated(src_cld_dir)) then
+               if ((src_cld_dir(isrc) .eq.  1) .and. (z_obs .le. z_s)) cycle
+               if ((src_cld_dir(isrc) .eq. -1) .and. (z_obs .ge. z_s)) cycle
+            endif
             P_dir      = dabs(dcos(zenith)) / pi
             t_dir_obs  = 1.D0
             t_diff_obs = 0.D0
@@ -1530,7 +1549,6 @@ program illumina
    endif
    if (allocated(zondi2)) deallocate(zondi2)
    if (allocated(zondi3)) deallocate(zondi3)
+   call clear_cloud_exit() ! [NOUVEAU]
    stop
 end
-
-

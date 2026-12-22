@@ -5,15 +5,15 @@
 #
 #    Copyright (C) 2012  Martin Aube
 #
-#    This program kernel/is free kernel/software: you can redistribute it and/or kernel/modify
+#    This program is free software: you can redistribute it and/or modify
 #    it under the terms of the GNU General Public License as published by
-#    kernel/the Free kernel/Software Foundation, either version 3 of the License, or
+#    the Free Software Foundation, either version 3 of the License, or
 #    (at your option) any later version.
 #
-#    This program is distributed in the hope that it will be kernel/useful,
+#    This program is distributed in the hope that it will be useful,
 #    but WITHOUT ANY WARRANTY; without even the implied warranty of
-#    MERCHANTABILITY kernel/or Fkernel/ITNESS FOR A PARTICULAR PURPOSE.  See the
-#    GNU General Public kernel/License for more details.
+#    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+#    GNU General Public License for more details.
 #
 #    You should have received a copy of the GNU General Public License
 #    along with this program.  If not, see <http://www.gnu.org/licenses/>.
@@ -27,11 +27,38 @@ firstLine=`head -1 illum/__init__.py`
 version=${firstLine:15:-1}
 F77="gfortran"
 folder=`pwd`
+FFLAGS="-Wunused-parameter -mcmodel=medium -ffpe-trap=zero,overflow -fno-backtrace -march=native -funroll-loops -O3 -flto"
 
-echo $F77" -Wunused-parameter -mcmodel=medium -ffpe-trap=zero,overflow -fno-backtrace -march=native -funroll-loops -O3 -flto kernel/illumina.f90 kernel/thirdscat.f90 kernel/secondscat.f90 kernel/firstscat.f90 kernel/zone_scat.f90 kernel/diffusion.f kernel/angle3points.f kernel/anglesolide.f kernel/transmita.f kernel/transmitm.f kernel/anglezenithal.f kernel/angleazimutal.f kernel/horizon.f90 kernel/cloudreflectance.f kernel/cloudtrans.f90 kernel/cloud_layer_transfer.f90 kernel/compute_cloudtop_rad.f90 kernel/blocking.f kernel/twodin.f kernel/twodout.f kernel/transTOA.f kernel/curvature.f kernel/molabs.f -o bin/illumina"
+MODDIR=$(mktemp -d)
+
+restore_version() {
+   sed -i "s/$version/__version__/" kernel/illumina.f90
+   rm -rf "$MODDIR"
+}
+trap restore_version EXIT
+
+SRCS_REST="kernel/thirdscat.f90 kernel/secondscat.f90 kernel/firstscat.f90 kernel/zone_scat.f90 kernel/diffusion.f kernel/angle3points.f kernel/anglesolide.f kernel/transmita.f kernel/transmitm.f kernel/anglezenithal.f kernel/angleazimutal.f kernel/horizon.f90 kernel/cloudreflectance.f kernel/cloudtrans.f90 kernel/cloud_layer_transfer.f90 kernel/compute_cloudtop_rad.f90 kernel/blocking.f kernel/twodin.f kernel/twodout.f kernel/transTOA.f kernel/curvature.f kernel/molabs.f"
+
 sed -i "s/__version__/$version/" kernel/illumina.f90
-$F77  -Wunused-parameter -mcmodel=medium -ffpe-trap=zero,overflow -fno-backtrace -march=native -funroll-loops -O3 -flto kernel/illumina.f90 kernel/thirdscat.f90 kernel/secondscat.f90 kernel/firstscat.f90 kernel/zone_scat.f90 kernel/diffusion.f kernel/angle3points.f kernel/anglesolide.f kernel/transmita.f kernel/transmitm.f kernel/anglezenithal.f kernel/angleazimutal.f kernel/horizon.f90 kernel/cloudreflectance.f kernel/cloudtrans.f90 kernel/cloud_layer_transfer.f90 kernel/compute_cloudtop_rad.f90 kernel/blocking.f kernel/twodin.f kernel/twodout.f kernel/transTOA.f kernel/curvature.f kernel/molabs.f -o bin/illumina
-sed -i "s/$version/__version__/" kernel/illumina.f90
+
+# 1. Compiler illumina_dims_mod (produit illumina_dims_mod.mod)
+$F77 $FFLAGS -J"$MODDIR" -c kernel/illumina_dims_mod.f90 -o "$MODDIR/illumina_dims_mod.o"
+rc=$?
+
+# 2. Compiler cloud_exit_mod (depend de illumina_dims_mod -> produit cloud_exit_mod.mod)
+if [ $rc -eq 0 ]; then
+   $F77 $FFLAGS -J"$MODDIR" -I"$MODDIR" -c kernel/cloud_exit_mod.f90 -o "$MODDIR/cloud_exit_mod.o"
+   rc=$?
+fi
+
+# 3. Compiler le reste du kernel et lier avec illumina.f90
+if [ $rc -eq 0 ]; then
+   echo "$F77 $FFLAGS -I\"$MODDIR\" \"$MODDIR/illumina_dims_mod.o\" \"$MODDIR/cloud_exit_mod.o\" $SRCS_REST kernel/illumina.f90 -o bin/illumina"
+   $F77 $FFLAGS -J"$MODDIR" -I"$MODDIR" "$MODDIR/illumina_dims_mod.o" "$MODDIR/cloud_exit_mod.o" $SRCS_REST kernel/illumina.f90 -o bin/illumina
+   rc=$?
+fi
+
 rm -f *.mod
 chmod a+x bin/*
-chmod a+x *.bash
+chmod a+x *.bash 2>/dev/null || true
+exit $rc

@@ -8,6 +8,7 @@ subroutine firstscat(rho, x_s, y_s, z_s, x_c, y_c,rx_c,ry_c, z_c, x_sr, y_sr, z_
                      tranam, tabs, tranaa, tranal, secdif, secdil, fdifan, fdifl, haer, hlay, &
                      dx, dy, nbx, nby, cloudt, cloudbase, cloudtop, cloudfrac, &
                      omefov, scal, portio, idif, icloud, irefl_in, fl_cloud_exit)
+   use cloud_exit_mod, only: fl_cld_up, fl_cld_dn, cld_exit_active
    implicit none
 
    ! Dimensions de grille et constantes mathematiques
@@ -85,9 +86,25 @@ subroutine firstscat(rho, x_s, y_s, z_s, x_c, y_c,rx_c,ry_c, z_c, x_sr, y_sr, z_
 
       omega = 1.D0 / dist_sq
       if (stype .eq. 0) then
-         ! Source secondaire lambertienne issue de la sortie nuageuse (fl_cloud_exit)
-         p_eff = dabs(uz_in) / pi
-         flux  = fl_cloud_exit(x_s, y_s) * p_eff * omega * transm * transa * transl * block_fac
+         ! [NOUVEAU] Garde stricte cloudt=0 et filtrage hemispherique des sources secondaires nuageuses
+         if ((cloudt .lt. 1) .or. (cloudt .gt. 5) .or. (cloudfrac .le. 0.D0)) return
+         if (dabs(z_s - cloudtop) .le. dabs(z_s - cloudbase)) then
+            if (uz_in .le. 0.D0) return
+            p_eff = uz_in / pi
+            if (cld_exit_active) then
+               flux = fl_cld_up(x_s, y_s) * p_eff * omega * transm * transa * transl * block_fac
+            else
+               flux = fl_cloud_exit(x_s, y_s) * p_eff * omega * transm * transa * transl * block_fac
+            endif
+         else
+            if (uz_in .ge. 0.D0) return
+            p_eff = (-uz_in) / pi
+            if (cld_exit_active) then
+               flux = fl_cld_dn(x_s, y_s) * p_eff * omega * transm * transa * transl * block_fac
+            else
+               flux = fl_cloud_exit(x_s, y_s) * p_eff * omega * transm * transa * transl * block_fac
+            endif
+         endif
       else
          ! Lampe ponctuelle avec indicatrice photometrique P_dif et transmission nuageuse eventuelle
          anglez = idnint(rad2deg * zenith) + 1
@@ -180,4 +197,3 @@ subroutine firstscat(rho, x_s, y_s, z_s, x_c, y_c,rx_c,ry_c, z_c, x_sr, y_sr, z_
 
    return
 end subroutine firstscat
-
