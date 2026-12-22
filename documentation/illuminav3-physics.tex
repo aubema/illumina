@@ -632,7 +632,52 @@ $\mathrm{DFOV}$ & $\mathrm{rad}$ & User-defined half-angle of the sensor direct 
 	\end{tabular}
 \end{table*}
 
-
+\begin{table*}[htbp]
+	\centering
+	\caption{Summary of ILLUMINA v3 output variables, radiometric units, detailed optical paths, and involved routines.}
+	\label{tab:illumina_outputs}
+	\resizebox{\textwidth}{!}{%
+		\begin{tabular}{@{}l l p{8.2cm} l@{}}
+			\toprule
+			Variable / Output & Units & Detailed Optical Paths & Involved Routines \\
+			\midrule
+			\texttt{irdirect} & $\mathrm{W\,m^{-2}\,nm^{-1}}$ &
+			Direct path $S \to \mathrm{Obs}$ from lamps ($\mathrm{stype}\neq 0$) and cloud-exit cells ($\mathrm{stype}=0$, polarity-filtered via \texttt{src\_cld\_dir}); includes $T_{\mathrm{dir}}$ plus $T_{\mathrm{diff}}$ when on the same side of the cloud ($T_{\mathrm{diff}}=0$ for $\mathrm{stype}=0$ or across cloud boundaries). &
+			\texttt{illumina.f90} (9A), \texttt{cloudtrans.f90} \\
+			\texttt{irrdirect} & $\mathrm{W\,m^{-2}\,nm^{-1}}$ &
+			Two-segment ground-reflected path $L \to G_{\mathrm{sr}} \to \mathrm{Obs}$ (with $T_{\mathrm{dir}}+T_{\mathrm{diff}}$ on $L\to G_{\mathrm{sr}}$ and on $G_{\mathrm{sr}}\to\mathrm{Obs}$, zeroed across cloud boundaries). &
+			\texttt{illumina.f90} (7, 9B), \texttt{cloudtrans.f90} \\
+			\texttt{direct} & $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$ &
+			Direct path $L \to \mathrm{Obs}$ restricted to lamps inside half-FOV \texttt{dfov\_eff} ($\mathrm{stype}\neq 0$); keeps ballistic/clear-sky factor $T_{\mathrm{dir}} P_{\mathrm{dir}}$ and excludes \texttt{stype}=0. &
+			\texttt{illumina.f90} (9A) \\
+			\texttt{rdirect} & $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$ &
+			Ground-reflected path $L \to G_{\mathrm{sr}} \to \mathrm{Obs}$ weighted by the FOV--pixel overlap fraction \texttt{frac\_pix} and ballistic transmittance $T_{\mathrm{dir}}$ on $G_{\mathrm{sr}}\to\mathrm{Obs}$. &
+			\texttt{illumina.f90} (9B) \\
+			\texttt{flux\_total\_1} (\texttt{flux\_1}) & $\mathrm{W\,nm^{-1}}$ &
+			1st-order scattering: $L \to C \to \mathrm{Obs}$ (with \texttt{cloudtrans} $T_{\mathrm{dir}}$/diffuse guard), secondary cloud exit $\to C \to \mathrm{Obs}$ (\texttt{fl\_cld\_up}/\texttt{fl\_cld\_dn}), or $L \to G_{\mathrm{sr}} \to C \to \mathrm{Obs}$ ($T_{\mathrm{dir}}+T_{\mathrm{diff}}$); final $C\to\mathrm{Obs}$ multiplied by $T_{\mathrm{dir}}$ if \texttt{down\_above\_cld} and $z_C < z_{\mathrm{base}}$. &
+			\texttt{firstscat.f90}, \texttt{illumina.f90} \\
+			\texttt{flux\_total\_2} (\texttt{flux\_2}) & $\mathrm{W\,nm^{-1}}$ &
+			2nd-order scattering: $L \to A \to C \to \mathrm{Obs}$, cloud-exit $\to A \to C \to \mathrm{Obs}$, or $L \to G_{\mathrm{sr}} \to A \to C \to \mathrm{Obs}$, using cached $A\to C\to\mathrm{Obs}$ attenuation/phase and \texttt{stride\_far} sampling. &
+			\texttt{secondscat.f90}, \texttt{illumina.f90} \\
+			\texttt{flux\_total\_3} (\texttt{flux\_3}) & $\mathrm{W\,nm^{-1}}$ &
+			3rd-order scattering: $L \to A \to B \to C \to \mathrm{Obs}$ (and ground-reflected / cloud-exit equivalents), subject to voxel distance bounds ($10\,\mathrm{m}$ to $7\,\mathrm{km}$) and terrain blocking. &
+			\texttt{thirdscat.f90}, \texttt{illumina.f90} \\
+			Cloud radiance (\texttt{fctcld}) & $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$ (displayed) &
+			\emph{Above cloud} ($z_{\mathrm{obs}}>z_{\mathrm{top}}$): diffuse upward exit at \texttt{(x\_ct,y\_ct)} $\to\mathrm{Obs}$ plus direct reflection on \texttt{cloudtop} from lamps/facets above (reset to $0$ in final \texttt{down\_above\_cld} total). \emph{Below cloud} ($z_{\mathrm{obs}}<z_{\mathrm{base}}$): sub-cloud reflections \texttt{icloud} at $C$ from 1st--3rd-order paths $\to\mathrm{Obs}$, scaled by \texttt{cloud\_factor}. &
+			\texttt{compute\_cloudtop\_rad.f90}, \texttt{firstscat.f90}, \texttt{secondscat.f90}, \texttt{thirdscat.f90}, \texttt{illumina.f90} \\
+			Diffuse radiance & $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$ &
+			$(\texttt{flux\_total} + \texttt{fctcld}) / (\Omega_{\mathrm{FOV}} A)$, combining 1st--3rd-order atmospheric scattering along the LOS and the active cloud radiance term. &
+			\texttt{illumina.f90} (10, 11) \\
+			Total radiance & $\mathrm{W\,sr^{-1}\,m^{-2}\,nm^{-1}}$ &
+			$\texttt{direct} + \texttt{rdirect} + (\texttt{flux\_total} + \texttt{fctcld}) / (\Omega_{\mathrm{FOV}} A)$, summing in-FOV direct lamp/ground radiance and total diffuse/cloud radiance. &
+			\texttt{illumina.f90} (9, 10, 11) \\
+			\texttt{contrimap\_tot} (\texttt{\_pcl.bin}) & Normalized fraction &
+			Spatial source-attribution map summing \texttt{direct}, \texttt{rdirect}, \texttt{src\_c1..3} $\times$ \texttt{att\_obs}, and \texttt{src\_fctcld} (with \texttt{cloud\_factor} below cloud; unscaled in \texttt{down\_above\_cld}), normalized by \texttt{sumcontri}. &
+			\texttt{illumina.f90} (9, 10, 11) \\
+			\bottomrule
+		\end{tabular}%
+	}
+\end{table*}
 
 \begin{thebibliography}{9}
 	
