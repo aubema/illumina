@@ -145,13 +145,6 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, 
       vvol(nvalid)    = zondif(iv, 4)
       vdss_sq(nvalid) = zondif(iv, 5)
    enddo
-   
-   !test
-   print*,'thirdscat',nvalid
-   !endtest
-   
-   
-
    allocate(flux_a(max(1, nvalid)), gain_b(max(1, nvalid)), cld_gain_b(max(1, nvalid)), &
             ux_sa(max(1, nvalid)), uy_sa(max(1, nvalid)), uz_sa(max(1, nvalid)), &
             ux_ac(max(1, nvalid)), uy_ac(max(1, nvalid)), uz_ac(max(1, nvalid)), stat=istat)
@@ -214,12 +207,7 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, 
                endif
             endif
          endif
-         
-         !test
-         print*,'rho=0 ',sum(vvol(1:nvalid)),sum(flux_a(1:nvalid))
-         !endtest
-         
-         
+ 
       else
          ! Verifier que le voxel A est devant la face avant (eclairee) de la facette inclinee de sol sr
          if (-(rx_difa - rx_sr) * tan_ix_sr - (ry_difa - ry_sr) * tan_iy_sr + z_difa - z_sr .le. 0.D0) cycle
@@ -253,13 +241,7 @@ subroutine thirdscat(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr, y_sr, 
                omega        = 1.D0 / ds1_sq
                flux_a(is3a) = irefl * (t_dir + t_diff) * omega * transm * transa * transl * block_fac
             endif
-         endif
-         
-         
-         !test
-         print*,'rho=1 ',sum(vvol(1:nvalid)),sum(flux_a(1:nvalid))
-         !endtest
-         
+         endif       
       endif
 
       ! --- 2B. Trajet sortant : Voxel B -> Voxel cible C -> Observateur ---

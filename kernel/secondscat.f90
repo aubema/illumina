@@ -411,12 +411,6 @@ subroutine secondscat_cached(rho, x_s, y_s, z_s, x_c, y_c, rx_c, ry_c, z_c, x_sr
       is3a = is3a + step_cur
    enddo
 
-   !test
-   print*,'DBG_30  valid=', count(c2_valid(1:ndif)), ' idift=', idift
-   print*, 'DBG_IDIFS rho=', rho, ' idifs=', idift
-   !endtest
-
-
    return
 end subroutine secondscat_cached
 
