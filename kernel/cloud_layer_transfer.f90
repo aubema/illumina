@@ -206,13 +206,13 @@ subroutine cloud_layer_transfer(z_obs, cloudt, cloudbase, cloudtop, cloudfrac, &
          dz_eff_blur = max(1.D0, cloudtop - z_sr)
          call cloudtrans(z_sr, cloudtop, 0.D0, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
          if (t_diff .gt. 0.D0) then
-            call spread_gauss_cell(x_sr, y_sr, irefl_val * dx_dy * pi * t_diff, dz_eff_blur, dz_cloud, &
+            call spread_gauss_cell(x_sr, y_sr, irefl_val * pi * t_diff, dz_eff_blur, dz_cloud, &
                                    tau_c_blur, cf_blur, dx, dy, nbx, nby, fl_cld_up)
          endif
          dz_eff_blur = max(1.D0, z_sr - cloudbase)
          call cloudtrans(z_sr, cloudbase, pi, cloudt, cloudbase, cloudtop, 100.D0, t_dir, t_diff)
          if (t_diff .gt. 0.D0) then
-            call spread_gauss_cell(x_sr, y_sr, irefl_val * dx_dy * pi * t_diff, dz_eff_blur, dz_cloud, &
+            call spread_gauss_cell(x_sr, y_sr, irefl_val * pi * t_diff, dz_eff_blur, dz_cloud, &
                                    tau_c_blur, cf_blur, dx, dy, nbx, nby, fl_cld_dn)
          endif
          cycle
@@ -265,7 +265,7 @@ subroutine cloud_layer_transfer(z_obs, cloudt, cloudbase, cloudtop, cloudfrac, &
             if (t_diff .le. 0.D0) cycle
 
             ! Flux lambertien (irefl_val * dx_dy * cos_z) projete sur le pixel de nuage (cos_z / dist2)
-            fl_entry_pix = irefl_val * dx_dy * cos_z * (cos_z / dist2) * dx_dy * &
+            fl_entry_pix = irefl_val * dx_dy * cos_z * (cos_z / dist2) * &
                            transm * transa * transl * block_fac * t_diff
             fl_entry_grid(ib, jb) = fl_entry_grid(ib, jb) + fl_entry_pix
             if (z_sr .lt. cloudbase) then ! [NOUVEAU]
@@ -290,7 +290,6 @@ subroutine cloud_layer_transfer(z_obs, cloudt, cloudbase, cloudtop, cloudfrac, &
       fl_cloud_exit(1:nbx, 1:nby) = fl_cld_dn(1:nbx, 1:nby)
    endif
    cld_exit_active = .true. ! [NOUVEAU]
-
    return
 
 contains

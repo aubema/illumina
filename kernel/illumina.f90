@@ -193,6 +193,7 @@ program illumina
    integer ncible, icible, x_c, y_c
    real*8 rx_c, ry_c, z_c, scal, scalo, stoplim
    real*8 distd, dis_obs, omega, omeg2, omemax, ometif, omefov, portio, diamobj
+   real*8 :: dist_to_gnd, dist_to_ct, dist_from_cb
 
    ! Sources ponctuelles, reflexions au sol et transmission
    integer x_s, y_s, x_sr, y_sr, anglez, naz, na
@@ -1470,10 +1471,34 @@ program illumina
                         flux_3 = 0.D0
                      endif
 
-                     ! Mise a jour adaptative du pas d'integration scal (resserrement pres du sol ou d'une montagne)
+                     ! Mise a jour adaptative du pas d'integration scal (sol, horizon, interfaces nuageuses)
                      scalo = scal
                      if (iz .lt. 0.D0) then
                         if (scal .gt. 50.D0) scal = max(50.D0, scal / 1.12D0)
+
+                        ! Reserrement a l'approche du sol local (evite de survoler la surface avec un gros pas)
+                        if (z_c .gt. altsol(x_c, y_c)) then
+                           dist_to_gnd = (z_c - altsol(x_c, y_c)) / dabs(iz)
+                           if (dist_to_gnd .lt. 4.D0 * scal) then
+                              scal = min(scal, max(50.D0, 0.25D0 * dist_to_gnd))
+                           endif
+                        endif
+
+                        ! Reserrement a l'approche de cloudtop en visee descendante au-dessus du nuage
+                        if (down_above_cld .and. (z_c .gt. cloudtop)) then
+                           dist_to_ct = (z_c - cloudtop) / dabs(iz)
+                           if (dist_to_ct .lt. 4.D0 * scal) then
+                              scal = min(scal, max(50.D0, 0.25D0 * dist_to_ct))
+                           endif
+                        endif
+
+                        ! Maintien d'un pas fin juste sous cloudbase apres traversee du nuage
+                        if (down_above_cld .and. (z_c .lt. cloudbase)) then
+                           dist_from_cb = (cloudbase - z_c) / dabs(iz)
+                           if (dist_from_cb .lt. 300.D0) then
+                              scal = min(scal, 50.D0)
+                           endif
+                        endif
                      elseif ((dhmax .gt. 0.D0) .and. (angze1 - zhoriz .ge. 0.00001D0) .and. ((dhmax - dh0) .lt. 4.D0 * scal)) then
                         if (scal .gt. 50.D0) scal = max(50.D0, scal / 1.12D0)
                      else

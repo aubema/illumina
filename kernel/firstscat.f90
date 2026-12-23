@@ -34,13 +34,14 @@ subroutine firstscat(rho, x_s, y_s, z_s, x_c, y_c,rx_c,ry_c, z_c, x_sr, y_sr, z_
    real*8 un, rx_sr, ry_sr, rx_s, ry_s, rx_c, ry_c, distd, transm, tabs, transa
    real*8 transl, P_dif, angdif, zenith, rcloud, doc2, azcl1, azcl2
    real*8 flux, pdif, irefl, omega, hh, ff1, ff2, dist_sq, block_fac, rad2deg
-   real*8 t_dir, t_diff, p_eff, min_dist2, z_max_terr
+   real*8 t_dir, t_diff, p_eff, min_dist2, dist_eff2, z_max_terr
    real*8 ux_in, uy_in, uz_in, d_co, ux_co, uy_co, uz_co, cos_ang
    common /terrain_bounds/ z_max_terr
 
    un        = 1.D0
    rad2deg   = 180.D0 / pi
-   min_dist2 = 100.D0
+   ! Plancher de distance lie a la taille de maille (evite la singularite 1/d^2 en visee verticale)
+   min_dist2 = max(100.D0, 0.05D0 * dx * dy)
 
    icloud = 0.D0
    idif   = 0.D0
@@ -62,7 +63,7 @@ subroutine firstscat(rho, x_s, y_s, z_s, x_c, y_c,rx_c,ry_c, z_c, x_sr, y_sr, z_
    if (rho .eq. 0) then
       ! --- Cas A : Lumiere directe de la source S vers le voxel cible C ---
       dist_sq = (rx_c - rx_s)**2 + (ry_c - ry_s)**2 + (z_c - z_s)**2
-      if (dist_sq .lt. min_dist2) return
+      if (dist_sq .le. 0.D0) return
 
       ! Verification d'obstruction par le terrain et les obstacles sous-maille
       if ((z_s .gt. z_max_terr) .and. (z_c .gt. z_max_terr)) then
@@ -73,18 +74,20 @@ subroutine firstscat(rho, x_s, y_s, z_s, x_c, y_c,rx_c,ry_c, z_c, x_sr, y_sr, z_
          if (block_fac .le. 0.D0) return
       endif
 
-      distd  = dsqrt(dist_sq)
-      ux_in  = (rx_c - rx_s) / distd
-      uy_in  = (ry_c - ry_s) / distd
-      uz_in  = (z_c - z_s) / distd
-      zenith = dacos(max(-1.D0, min(1.D0, uz_in)))
+      dist_eff2 = max(dist_sq, min_dist2)
+      distd     = dsqrt(dist_eff2)
+      ux_in     = (rx_c - rx_s) / dsqrt(dist_sq)
+      uy_in     = (ry_c - ry_s) / dsqrt(dist_sq)
+      uz_in     = (z_c - z_s) / dsqrt(dist_sq)
+      zenith    = dacos(max(-1.D0, min(1.D0, uz_in)))
 
       ! Transmittances moleculaire et aerosolaire (2 couches) sur le trajet S -> C
       call transmitm(zenith, z_s, z_c, distd, transm, tranam, tabs)
       call transmita(zenith, z_s, z_c, distd, haer, transa, tranaa)
       call transmita(zenith, z_s, z_c, distd, hlay, transl, tranal)
 
-      omega = 1.D0 / dist_sq
+      omega = 1.D0 / dist_eff2
+      
       if (stype .eq. 0) then
          ! [NOUVEAU] Garde stricte cloudt=0 et filtrage hemispherique des sources secondaires nuageuses
          if ((cloudt .lt. 1) .or. (cloudt .gt. 5) .or. (cloudfrac .le. 0.D0)) return
@@ -131,7 +134,7 @@ subroutine firstscat(rho, x_s, y_s, z_s, x_c, y_c,rx_c,ry_c, z_c, x_sr, y_sr, z_
             azcl1 = dacos(max(-1.D0, min(1.D0, uz_co)))
             azcl2 = dacos(max(-1.D0, min(1.D0, -uz_in)))
             call cloudreflectance(zenith, cloudt, rcloud)
-            icloud = (flux / omega) * rcloud * doc2 * omefov * dabs(dcos(azcl2) / dcos(azcl1)) / dist_sq / pi
+            icloud = (flux / omega) * rcloud * doc2 * omefov * dabs(dcos(azcl2) / dcos(azcl1)) / dist_eff2 / pi
          endif
       endif
    else
@@ -147,7 +150,7 @@ subroutine firstscat(rho, x_s, y_s, z_s, x_c, y_c,rx_c,ry_c, z_c, x_sr, y_sr, z_
           z_c - z_sr .le. 0.D0) return
 
       dist_sq = (rx_c - rx_sr)**2 + (ry_c - ry_sr)**2 + (z_c - z_sr)**2
-      if (dist_sq .lt. min_dist2) return
+      if (dist_sq .le. 0.D0) return
 
       ! Verification d'obstruction par le terrain et les obstacles sous-maille
       if ((z_sr .gt. z_max_terr) .and. (z_c .gt. z_max_terr)) then
@@ -158,11 +161,12 @@ subroutine firstscat(rho, x_s, y_s, z_s, x_c, y_c,rx_c,ry_c, z_c, x_sr, y_sr, z_
          if (block_fac .le. 0.D0) return
       endif
 
-      distd  = dsqrt(dist_sq)
-      ux_in  = (rx_c - rx_sr) / distd
-      uy_in  = (ry_c - ry_sr) / distd
-      uz_in  = (z_c - z_sr) / distd
-      zenith = dacos(max(-1.D0, min(1.D0, uz_in)))
+      dist_eff2 = max(dist_sq, min_dist2)
+      distd     = dsqrt(dist_eff2)
+      ux_in     = (rx_c - rx_sr) / dsqrt(dist_sq)
+      uy_in     = (ry_c - ry_sr) / dsqrt(dist_sq)
+      uz_in     = (z_c - z_sr) / dsqrt(dist_sq)
+      zenith    = dacos(max(-1.D0, min(1.D0, uz_in)))
 
       ! Transmittances moleculaire, aerosolaire et nuageuse sur le trajet sr -> C
       call transmitm(zenith, z_sr, z_c, distd, transm, tranam, tabs)
@@ -174,7 +178,8 @@ subroutine firstscat(rho, x_s, y_s, z_s, x_c, y_c,rx_c,ry_c, z_c, x_sr, y_sr, z_
          t_diff = 0.D0
       endif
 
-      omega = 1.D0 / dist_sq
+      omega = 1.D0 / dist_eff2
+      
       flux  = irefl * (t_dir + t_diff) * omega * transm * transa * transl * block_fac
 
       ! Fonction de phase de diffusion en C entre le rayon incident (sr -> C) et la ligne de visee (C -> Obs)
@@ -190,7 +195,7 @@ subroutine firstscat(rho, x_s, y_s, z_s, x_c, y_c,rx_c,ry_c, z_c, x_sr, y_sr, z_
             azcl1 = dacos(max(-1.D0, min(1.D0, uz_co)))
             azcl2 = dacos(max(-1.D0, min(1.D0, -uz_in)))
             call cloudreflectance(zenith, cloudt, rcloud)
-            icloud = (flux / omega) * rcloud * doc2 * omefov * dabs(dcos(azcl2) / dcos(azcl1)) / dist_sq / pi
+            icloud = (flux / omega) * rcloud * doc2 * omefov * dabs(dcos(azcl2) / dcos(azcl1)) / dist_eff2 / pi
          endif
       endif
    endif
